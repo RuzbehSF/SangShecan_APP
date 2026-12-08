@@ -34,7 +34,8 @@ export function WatermarkCameraModal({
 }: Props) {
   const tenantTheme = useOptionalTenantTheme();
   const p = getPrecisionPalette(tenantTheme?.isDark ?? false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
 
   const applyWatermark = (file: File) => {
@@ -72,7 +73,7 @@ export function WatermarkCameraModal({
         }).format(new Date());
 
         const text1 = `${projectInfo} | ثبت: ${nowPersian}`;
-        const text2 = 'سامانه هوشمند ORBIT - نظارت کارگاهی';
+        const text2 = 'سنگ‌شکن — نظارت کارگاهی آزمایشگاه بتن';
 
         ctx.fillText(text1, canvas.width - 20, canvas.height - barHeight + fontSize + 8);
         ctx.fillStyle = '#FFC107';
@@ -131,10 +132,17 @@ export function WatermarkCameraModal({
       <DialogTitle sx={{ fontWeight: 800, color: p.textPrimary }}>{title}</DialogTitle>
       <DialogContent sx={{ p: 2.5 }}>
         <input
-          ref={fileInputRef}
+          ref={cameraInputRef}
           type="file"
           accept="image/*"
           capture="environment"
+          style={{ display: 'none' }}
+          onChange={handleFileChange}
+        />
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*"
           style={{ display: 'none' }}
           onChange={handleFileChange}
         />
@@ -149,42 +157,65 @@ export function WatermarkCameraModal({
                 sx={{ width: '100%', maxHeight: 300, objectFit: 'contain', display: 'block' }}
               />
             </Box>
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={() => fileInputRef.current?.click()}
-              startIcon={<Iconify icon="ph:camera-rotate-fill" width={18} />}
-              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 40, borderRadius: '999px', fontWeight: 700 }}
-            >
-              انتخاب یا گرفتن عکس مجدد
-            </Button>
+            <Stack direction="row" spacing={1}>
+              <Button
+                variant="outlined"
+                size="small"
+                fullWidth
+                onClick={() => cameraInputRef.current?.click()}
+                startIcon={<Iconify icon="ph:camera-fill" width={18} />}
+                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 42, borderRadius: '999px', fontWeight: 700 }}
+              >
+                دوربین مجدد
+              </Button>
+              <Button
+                variant="outlined"
+                size="small"
+                fullWidth
+                onClick={() => galleryInputRef.current?.click()}
+                startIcon={<Iconify icon="ph:image-fill" width={18} />}
+                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 42, borderRadius: '999px', fontWeight: 700 }}
+              >
+                انتخاب از گالری
+              </Button>
+            </Stack>
           </Stack>
         ) : (
-          <Box
-            onClick={() => fileInputRef.current?.click()}
-            sx={{
-              border: `2px dashed ${p.brand.border}`,
-              borderRadius: '12px',
-              p: 4,
-              textAlign: 'center',
-              cursor: 'pointer',
-              bgcolor: p.surfaceSubtle,
-              minHeight: 180,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1.5,
-            }}
-          >
-            <Iconify icon="ph:camera-fill" width={56} sx={{ color: p.brand.fg }} />
-            <Typography variant="subtitle1" fontWeight={700} sx={{ color: p.textPrimary }}>
-              لمس برای باز کردن دوربین یا گالری
-            </Typography>
-            <Typography variant="caption" sx={{ color: p.textSecondary }}>
-              مهر خودکار تاریخ، ساعت و مشخصات پروژه درج می‌شود
-            </Typography>
-          </Box>
+          <Stack spacing={1.5}>
+            <Box
+              onClick={() => cameraInputRef.current?.click()}
+              sx={{
+                border: `2px dashed ${p.tones.brand.border}`,
+                borderRadius: '12px',
+                p: 3,
+                textAlign: 'center',
+                cursor: 'pointer',
+                bgcolor: p.surfaceSubtle,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+              }}
+            >
+              <Iconify icon="ph:camera-fill" width={48} sx={{ color: p.tones.brand.fg }} />
+              <Typography variant="subtitle1" fontWeight={700} sx={{ color: p.textPrimary }}>
+                گرفتن عکس با دوربین
+              </Typography>
+              <Typography variant="caption" sx={{ color: p.textSecondary }}>
+                مهر خودکار تاریخ، ساعت و مشخصات پروژه درج می‌شود
+              </Typography>
+            </Box>
+            <Button
+              variant="outlined"
+              fullWidth
+              onClick={() => galleryInputRef.current?.click()}
+              startIcon={<Iconify icon="ph:image-fill" width={20} />}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 48, borderRadius: '999px', fontWeight: 700 }}
+            >
+              انتخاب عکس از گالری گوشی
+            </Button>
+          </Stack>
         )}
       </DialogContent>
       <DialogActions sx={{ p: 2, gap: 1, borderTop: `1px solid ${p.border}` }}>

@@ -6,7 +6,7 @@
   "description": "SangShecan Mobile App - Project Site Laboratory Specialist Panel (Tauri v2)",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

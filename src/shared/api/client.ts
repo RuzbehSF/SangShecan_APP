@@ -43,6 +43,10 @@ export function setApiBaseUrl(url: string): void {
   }
 }
 
+export function isLocalDemoMode(): boolean {
+  return !getApiBaseUrl();
+}
+
 function resolveFullApiPrefix(): string {
   const base = getApiBaseUrl();
   return base ? `${base}${API_PREFIX}` : API_PREFIX;

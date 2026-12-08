@@ -16,6 +16,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import FormControl from '@mui/material/FormControl';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
+import IconButton from '@mui/material/IconButton';
 import { toast } from 'sonner';
 
 import { Iconify } from '@/components/ui/iconify';
@@ -35,9 +36,11 @@ import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStat
 import { displayDate, displayM3 } from '@/features/orders/utils/display';
 import { pumpTypeLabel } from '@/features/orders/constants/pump-types';
 import { toPersianNumber } from '@/lib/utils/persian-utils';
+import { isLocalDemoMode } from '@/shared/api/client';
 import { notifyApiError } from '@/shared/api/parse-api-error';
 import { siteReportsApi } from '../api/siteReportsApi';
-import { PrePourChecklist, SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
+import { PrePourChecklist, SampleBreakTest, SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
+import { CreateLocalOrderDialog } from '../components/CreateLocalOrderDialog';
 import { PrePourChecklistCard } from '../components/PrePourChecklistCard';
 import { TruckCheckConsole } from '../components/TruckCheckConsole';
 import { SiteSamplingForm } from '../components/SiteSamplingForm';
@@ -132,6 +135,15 @@ export function SiteExpertPanelMobileView() {
   const [recentSamples, setRecentSamples] = useState<SiteSample[]>([]);
   const [recentReports, setRecentReports] = useState<SiteReport[]>([]);
   const [savingChecklist, setSavingChecklist] = useState(false);
+  const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const localMode = isLocalDemoMode();
+
+  const switchTab = (nextTab: number) => {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const todayIso = getTehranTodayIso();
 
@@ -321,7 +333,7 @@ export function SiteExpertPanelMobileView() {
       setUnsentCount(siteReportsApi.getQueueCount());
       toast.success(allChecked ? 'چک‌لیست پیش از بتن‌ریزی تأیید شد' : 'اطلاعات چک‌لیست ذخیره شد');
       if (allChecked) {
-        setActiveTab(1);
+        switchTab(1);
       }
     } catch (err) {
       notifyApiError(err, 'خطا در ذخیره چک‌لیست');
@@ -344,6 +356,15 @@ export function SiteExpertPanelMobileView() {
     bumpSelectedOrderStat('samplesCount');
     setUnsentCount(siteReportsApi.getQueueCount());
     toast.success(saved.isOfflineUnsent ? 'نمونه در صف آفلاین ذخیره شد' : 'نمونه‌گیری با موفقیت ثبت شد');
+  };
+
+  const handleRecordBreakTest = async (
+    sampleId: string,
+    breakTest: Omit<SampleBreakTest, 'id' | 'testedAt'>,
+  ) => {
+    const updated = await siteReportsApi.addSampleBreakTest(sampleId, breakTest);
+    setRecentSamples((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    toast.success('نتیجه آزمایش شکست بتن ثبت شد');
   };
 
   const handleSaveReport = async (r: SiteReport) => {
@@ -470,8 +491,8 @@ export function SiteExpertPanelMobileView() {
           useFlexGap
         >
           <PrecisionStatusPill
-            label={isOnline ? 'سامانه آنلاین' : 'حالت آفلاین'}
-            tone={isOnline ? 'success' : 'warning'}
+            label={localMode ? 'ذخیره محلی گوشی' : isOnline ? 'سامانه آنلاین' : 'حالت آفلاین'}
+            tone={localMode ? 'brand' : isOnline ? 'success' : 'warning'}
             isDark={isDark}
           />
 
@@ -493,6 +514,16 @@ export function SiteExpertPanelMobileView() {
               ارسال صف ({toPersianNumber(unsentCount)})
             </Button>
           )}
+
+          <Button
+            size="small"
+            variant="contained"
+            onClick={() => setCreateOrderOpen(true)}
+            startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
+            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 36, px: 1.75 }}
+          >
+            ثبت سفارش جدید
+          </Button>
 
           <Button
             size="small"
@@ -618,7 +649,7 @@ export function SiteExpertPanelMobileView() {
               key={item.label}
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveTab(idx)}
+              onClick={() => switchTab(idx)}
               sx={{
                 ...precisionBrandChipButtonSx(p, active),
                 minHeight: 40,
@@ -720,7 +751,7 @@ export function SiteExpertPanelMobileView() {
               <Button
                 size="small"
                 variant="outlined"
-                onClick={() => setActiveTab(0)}
+                onClick={() => switchTab(0)}
                 startIcon={<Iconify icon="ph:arrow-right" width={16} />}
                 sx={{ ...precisionSecondaryButtonSx(p), minHeight: 36, px: 1.75, flexShrink: 0 }}
               >
@@ -836,12 +867,20 @@ export function SiteExpertPanelMobileView() {
                     به محض تخصیص سفارش توسط مسئول آزمایشگاه، با روز و ساعت مقرر در این بخش نمایش داده می‌شود. همچنین می‌توانید سوابق قبلی را مشاهده کنید.
                   </Typography>
                   <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
+                    <Button
+                      variant="contained"
+                      onClick={() => setCreateOrderOpen(true)}
+                      startIcon={<Iconify icon="ph:plus-circle-fill" width={18} />}
+                      sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 2.5 }}
+                    >
+                      ثبت سفارش جدید
+                    </Button>
                     {range !== 'all' && (
                       <Button
-                        variant="contained"
+                        variant="outlined"
                         onClick={() => setRange('all')}
                         startIcon={<Iconify icon="ph:clock-counter-clockwise-fill" width={18} />}
-                        sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 2.5 }}
+                        sx={{ minHeight: 42, px: 2.5, borderRadius: '999px', fontWeight: 700 }}
                       >
                         مشاهده همه سوابق
                       </Button>
@@ -924,27 +963,47 @@ export function SiteExpertPanelMobileView() {
                             {summary?.destinationTitle ? ` · ${summary.destinationTitle}` : ''}
                           </Typography>
                         </Box>
-                        <PrecisionStatusPill
-                          isDark={isDark}
-                          label={
-                            as.status === 'COMPLETED'
-                              ? 'تکمیل‌شده'
-                              : as.status === 'IN_PROGRESS'
-                                ? 'در حال بتن‌ریزی'
-                                : as.status === 'CANCELLED'
-                                  ? 'لغوشده'
-                                  : 'منتظر شروع'
-                          }
-                          tone={
-                            as.status === 'COMPLETED'
-                              ? 'success'
-                              : as.status === 'IN_PROGRESS'
-                                ? 'brand'
-                                : as.status === 'CANCELLED'
-                                  ? 'danger'
-                                  : 'neutral'
-                          }
-                        />
+                        <Stack direction="row" spacing={0.5} alignItems="center">
+                          <PrecisionStatusPill
+                            isDark={isDark}
+                            label={
+                              as.status === 'COMPLETED'
+                                ? 'تکمیل‌شده'
+                                : as.status === 'IN_PROGRESS'
+                                  ? 'در حال بتن‌ریزی'
+                                  : as.status === 'CANCELLED'
+                                    ? 'لغوشده'
+                                    : 'منتظر شروع'
+                            }
+                            tone={
+                              as.status === 'COMPLETED'
+                                ? 'success'
+                                : as.status === 'IN_PROGRESS'
+                                  ? 'brand'
+                                  : as.status === 'CANCELLED'
+                                    ? 'danger'
+                                    : 'neutral'
+                            }
+                          />
+                          {localMode && (
+                            <IconButton
+                              size="small"
+                              color="error"
+                              aria-label="حذف سفارش"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                await siteReportsApi.deleteAssignment(as.id);
+                                setAssignments((prev) => prev.filter((item) => item.id !== as.id));
+                                if (selectedAssignment?.id === as.id) {
+                                  setSelectedAssignment(null);
+                                }
+                                toast.success('سفارش حذف شد');
+                              }}
+                            >
+                              <Iconify icon="ph:trash" width={17} />
+                            </IconButton>
+                          )}
+                        </Stack>
                       </Stack>
 
                       {/* Date, Scheduled Time & Technical Specs */}
@@ -1019,7 +1078,7 @@ export function SiteExpertPanelMobileView() {
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   selectAssignment(as);
-                                  setActiveTab(1);
+                                  switchTab(1);
                                 }}
                                 sx={{
                                   ...precisionBrandChipButtonSx(p, isPrePourComplete),
@@ -1040,7 +1099,7 @@ export function SiteExpertPanelMobileView() {
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   selectAssignment(as);
-                                  setActiveTab(1);
+                                  switchTab(1);
                                 }}
                                 sx={{
                                   ...precisionBrandChipButtonSx(p, checksCnt > 0),
@@ -1056,7 +1115,7 @@ export function SiteExpertPanelMobileView() {
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   selectAssignment(as);
-                                  setActiveTab(2);
+                                  switchTab(2);
                                 }}
                                 sx={{
                                   ...precisionBrandChipButtonSx(p, samplesCnt > 0),
@@ -1072,7 +1131,7 @@ export function SiteExpertPanelMobileView() {
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   selectAssignment(as);
-                                  setActiveTab(3);
+                                  switchTab(3);
                                 }}
                                 sx={{
                                   ...precisionBrandChipButtonSx(p, reportsCnt > 0),
@@ -1103,7 +1162,7 @@ export function SiteExpertPanelMobileView() {
                           onClick={(e) => {
                             e.stopPropagation();
                             selectAssignment(as);
-                            setActiveTab(1);
+                            switchTab(1);
                           }}
                           sx={{ minHeight: 46, borderRadius: '999px', fontWeight: 700 }}
                         >
@@ -1225,6 +1284,7 @@ export function SiteExpertPanelMobileView() {
                   assignmentId={selectedAssignment.id}
                   dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
                   onSaved={handleSaveSample}
+                  onRecordBreakTest={handleRecordBreakTest}
                   recentSamples={recentSamples}
                 />
               ) : (
@@ -1417,7 +1477,7 @@ export function SiteExpertPanelMobileView() {
         <BottomNavigation
           showLabels
           value={activeTab}
-          onChange={(_, newValue) => setActiveTab(newValue)}
+          onChange={(_, newValue) => switchTab(newValue)}
           sx={{
             height: 66,
             bgcolor: 'transparent',
@@ -1457,6 +1517,15 @@ export function SiteExpertPanelMobileView() {
           ))}
         </BottomNavigation>
       </Paper>
+
+      <CreateLocalOrderDialog
+        open={createOrderOpen}
+        onClose={() => setCreateOrderOpen(false)}
+        onCreated={(created) => {
+          setAssignments((prev) => [created, ...prev]);
+          selectAssignment(created);
+        }}
+      />
     </Box>
   );
 }

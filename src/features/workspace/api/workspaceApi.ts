@@ -1,4 +1,5 @@
-import { apiClient } from '@/shared/api/client';
+import { apiClient, isLocalDemoMode } from '@/shared/api/client';
+import { demoDb } from '@/shared/db/demoDb';
 import { ApiResponse } from '@/shared/api/types';
 
 export type WorkTaskStatus = 'TODO' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'OVERDUE';
@@ -50,6 +51,7 @@ export const workspaceApi = {
   },
 
   listMyTasks: async (params?: { status?: string; source?: string; page?: number; limit?: number }) => {
+    if (isLocalDemoMode()) return demoDb.listMyTasks();
     const res = await apiClient.get<ApiResponse<{ data: WorkTask[]; total: number }>>(`${B}/tasks/mine`, { params });
     return res.data.data;
   },
@@ -70,11 +72,13 @@ export const workspaceApi = {
     return res.data.data;
   },
   taskAction: async (id: string, action: 'start' | 'submit' | 'approve' | 'reject' | 'cancel' | 'reopen', note?: string) => {
+    if (isLocalDemoMode()) return demoDb.taskAction(id, action, note);
     const res = await apiClient.post<ApiResponse<WorkTask>>(`${B}/tasks/${id}/${action}`, { note });
     return res.data.data;
   },
 
   listLetters: async (params?: { box?: 'inbox' | 'sent'; kind?: string }) => {
+    if (isLocalDemoMode()) return demoDb.listLetters();
     const res = await apiClient.get<ApiResponse<{ data: WorkLetter[]; total: number }>>(`${B}/letters`, { params });
     return res.data.data;
   },

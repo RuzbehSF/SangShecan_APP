@@ -14,10 +14,10 @@ import { Toaster } from 'sonner';
 
 import { PersianDateFnsJalaliAdapter } from '@/components/ui/locales/persian-date-adapter';
 import { AppShell } from '@/components/AppShell';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { AuthProvider, useAuthContext } from '@/features/auth/AuthContext';
 import { SiteExpertPanelMobileView } from '@/features/site-reports/views/SiteExpertPanelMobileView';
 import { TenantThemeProvider, useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
-import { LoginPage } from '@/pages/LoginPage';
 import { SamplingRosterPage } from '@/pages/SamplingRosterPage';
 import { WorkspacePage } from '@/pages/WorkspacePage';
 import { getPrecisionPalette } from '@/shared/theme/precision-ui';
@@ -28,7 +28,7 @@ const rtlCache = createCache({
 });
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { authenticated, loading } = useAuthContext();
+  const { loading } = useAuthContext();
 
   if (loading) {
     return (
@@ -36,10 +36,6 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
         <CircularProgress />
       </Box>
     );
-  }
-
-  if (!authenticated) {
-    return <Navigate to="/login" replace />;
   }
 
   return <AppShell>{children}</AppShell>;
@@ -86,14 +82,14 @@ function ThemedApp() {
         <CssBaseline />
         <LocalizationProvider
           dateAdapter={PersianDateFnsJalaliAdapter as any}
-          adapterLocale="fa"
           localeText={faIR.components.MuiLocalizationProvider.defaultProps.localeText}
         >
           <Toaster position="top-center" richColors dir="rtl" />
-          <AuthProvider>
+          <ErrorBoundary>
+            <AuthProvider>
             <HashRouter>
               <Routes>
-                <Route path="/login" element={<LoginPage />} />
+                <Route path="/login" element={<Navigate to="/" replace />} />
                 <Route
                   path="/"
                   element={
@@ -130,6 +126,7 @@ function ThemedApp() {
               </Routes>
             </HashRouter>
           </AuthProvider>
+          </ErrorBoundary>
         </LocalizationProvider>
       </ThemeProvider>
     </CacheProvider>

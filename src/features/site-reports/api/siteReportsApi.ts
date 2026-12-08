@@ -1,7 +1,9 @@
-import { apiClient } from '@/shared/api/client';
+import { apiClient, isLocalDemoMode } from '@/shared/api/client';
+import { demoDb, type CreateLocalOrderInput } from '@/shared/db/demoDb';
 import {
   EligibleSiteOrder,
   PrePourChecklist,
+  SampleBreakTest,
   SiteAssignment,
   SiteExpertPersonnel,
   SiteOrderQcSummary,
@@ -105,7 +107,15 @@ export const siteReportsApi = {
     return unwrap<SiteAssignment>(res);
   },
 
+  createLocalOrder: async (dto: CreateLocalOrderInput): Promise<SiteAssignment> => {
+    return demoDb.createLocalOrder(dto);
+  },
+
   deleteAssignment: async (id: string): Promise<{ deleted: boolean; id: string }> => {
+    if (isLocalDemoMode()) {
+      await demoDb.deleteAssignment(id);
+      return { deleted: true, id };
+    }
     const res = await apiClient.delete(`/site-reports/assignments/${id}`);
     return unwrap<{ deleted: boolean; id: string }>(res);
   },
@@ -128,6 +138,9 @@ export const siteReportsApi = {
     assignedUserId?: string;
     status?: string;
   }): Promise<SiteAssignment[]> => {
+    if (isLocalDemoMode()) {
+      return demoDb.listAssignments(params);
+    }
     try {
       const res = await apiClient.get('/site-reports/assignments', { params });
       const data = unwrap<SiteAssignment[]>(res);
@@ -166,6 +179,9 @@ export const siteReportsApi = {
     checklist: Partial<PrePourChecklist>,
     status?: string,
   ): Promise<SiteAssignment> => {
+    if (isLocalDemoMode()) {
+      return demoDb.updateChecklist(assignmentId, checklist, status);
+    }
     try {
       const res = await apiClient.patch(`/site-reports/assignments/${assignmentId}/checklist`, {
         checklist,
@@ -196,6 +212,9 @@ export const siteReportsApi = {
 
   // Truck checks
   recordTruckCheck: async (payload: TruckCheck): Promise<TruckCheck> => {
+    if (isLocalDemoMode()) {
+      return demoDb.recordTruckCheck(payload);
+    }
     const clientId = payload.clientId || `tc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const fullPayload = { ...payload, clientId };
 
@@ -210,6 +229,9 @@ export const siteReportsApi = {
   },
 
   listTruckChecks: async (orderId?: string): Promise<TruckCheck[]> => {
+    if (isLocalDemoMode()) {
+      return demoDb.listTruckChecks(orderId);
+    }
     const pending = getPendingOutboxPayloads<TruckCheck>('truck-check', orderId);
     try {
       const res = await apiClient.get('/site-reports/truck-checks', {
@@ -224,6 +246,9 @@ export const siteReportsApi = {
 
   // Samples
   recordSample: async (payload: SiteSample): Promise<SiteSample> => {
+    if (isLocalDemoMode()) {
+      return demoDb.recordSample(payload);
+    }
     const clientId = payload.clientId || `samp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const fullPayload = { ...payload, clientId };
 
@@ -238,6 +263,9 @@ export const siteReportsApi = {
   },
 
   listSamples: async (orderId?: string): Promise<SiteSample[]> => {
+    if (isLocalDemoMode()) {
+      return demoDb.listSamples(orderId);
+    }
     const pending = getPendingOutboxPayloads<SiteSample>('sample', orderId);
     try {
       const res = await apiClient.get('/site-reports/samples', {
@@ -250,8 +278,18 @@ export const siteReportsApi = {
     }
   },
 
+  addSampleBreakTest: async (
+    sampleId: string,
+    breakTest: Omit<SampleBreakTest, 'id' | 'testedAt'> & { testedAt?: string },
+  ): Promise<SiteSample> => {
+    return demoDb.addSampleBreakTest(sampleId, breakTest);
+  },
+
   // Reports
   recordReport: async (payload: SiteReport): Promise<SiteReport> => {
+    if (isLocalDemoMode()) {
+      return demoDb.recordReport(payload);
+    }
     const clientId = payload.clientId || `rep_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const fullPayload = { ...payload, clientId };
 
@@ -272,6 +310,9 @@ export const siteReportsApi = {
   },
 
   listReports: async (orderId?: string): Promise<SiteReport[]> => {
+    if (isLocalDemoMode()) {
+      return demoDb.listReports(orderId);
+    }
     const pending = getPendingOutboxPayloads<SiteReport>('report', orderId);
     try {
       const res = await apiClient.get('/site-reports/reports', {

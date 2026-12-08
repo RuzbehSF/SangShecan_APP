@@ -12,6 +12,11 @@ import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import Switch from '@mui/material/Switch';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import MenuItem from '@mui/material/MenuItem';
 import { Iconify } from '@/components/ui/iconify';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
@@ -19,7 +24,7 @@ import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import { DispatchedTruckSummary, SiteSample } from '../types';
+import { DispatchedTruckSummary, SampleBreakTest, SiteSample } from '../types';
 import { WatermarkCameraModal } from './WatermarkCameraModal';
 
 interface Props {
@@ -27,6 +32,10 @@ interface Props {
   assignmentId?: string;
   dispatchedTrucks?: DispatchedTruckSummary[];
   onSaved: (sample: SiteSample) => void | Promise<void>;
+  onRecordBreakTest?: (
+    sampleId: string,
+    breakTest: Omit<SampleBreakTest, 'id' | 'testedAt'>,
+  ) => void | Promise<void>;
   recentSamples?: SiteSample[];
 }
 
@@ -35,6 +44,7 @@ export function SiteSamplingForm({
   assignmentId,
   dispatchedTrucks = [],
   onSaved,
+  onRecordBreakTest,
   recentSamples = [],
 }: Props) {
   const { isDark } = useTenantPageTheme();
@@ -58,6 +68,13 @@ export function SiteSamplingForm({
   const [saving, setSaving] = useState(false);
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [breakTarget, setBreakTarget] = useState<SiteSample | null>(null);
+  const [breakAgeDays, setBreakAgeDays] = useState<number>(28);
+  const [breakLoadKn, setBreakLoadKn] = useState<string>('');
+  const [breakStrengthMpa, setBreakStrengthMpa] = useState<string>('');
+  const [breakPassed, setBreakPassed] = useState<boolean>(true);
+  const [breakNotes, setBreakNotes] = useState<string>('');
+  const [savingBreak, setSavingBreak] = useState<boolean>(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -410,39 +427,151 @@ export function SiteSamplingForm({
                     borderRadius: '10px',
                     bgcolor: p.surfaceSubtle,
                     border: `1px solid ${p.border}`,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
                   }}
                 >
-                  <Box>
-                    <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
-                      <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
-                        {s.sampleCode}
+                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+                    <Box>
+                      <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+                        <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
+                          {s.sampleCode}
+                        </Typography>
+                        {s.isOfflineUnsent && (
+                          <PrecisionStatusPill label="ارسال نشده (آفلاین)" tone="warning" isDark={isDark} />
+                        )}
+                        {s.details?.isPreAdditionWitnessSample && (
+                          <PrecisionStatusPill label="شاهد ۶۰۴۴" tone="warning" isDark={isDark} hideDot />
+                        )}
+                        {s.details?.supervisionLabErrorObserved && (
+                          <PrecisionStatusPill label="خطای نظارت" tone="danger" isDark={isDark} />
+                        )}
+                      </Stack>
+                      <Typography variant="caption" color="text.secondary">
+                        تراک: {s.plateNumber} | {toPersianNumber(s.cubeCount)} قالب | مکان: {s.locationName || '-'}
                       </Typography>
-                      {s.isOfflineUnsent && (
-                        <PrecisionStatusPill label="ارسال نشده (آفلاین)" tone="warning" isDark={isDark} />
-                      )}
-                      {s.details?.isPreAdditionWitnessSample && (
-                        <PrecisionStatusPill label="شاهد ۶۰۴۴" tone="warning" isDark={isDark} hideDot />
-                      )}
-                      {s.details?.supervisionLabErrorObserved && (
-                        <PrecisionStatusPill label="خطای نظارت" tone="danger" isDark={isDark} />
-                      )}
-                    </Stack>
+                    </Box>
                     <Typography variant="caption" color="text.secondary">
-                      تراک: {s.plateNumber} | {toPersianNumber(s.cubeCount)} قالب | مکان: {s.locationName || '-'}
+                      {s.sampledAt ? new Date(s.sampledAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : 'اکنون'}
                     </Typography>
-                  </Box>
-                  <Typography variant="caption" color="text.secondary">
-                    {s.sampledAt ? new Date(s.sampledAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : 'اکنون'}
-                  </Typography>
+                  </Stack>
+
+                  {(s.breakTests?.length ?? 0) > 0 && (
+                    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mt: 1.25 }}>
+                      {s.breakTests!.map((bt) => (
+                        <PrecisionStatusPill
+                          key={bt.id}
+                          label={`شکست ${toPersianNumber(bt.ageDays)} روزه: ${toPersianNumber(bt.compressiveStrengthMpa)} MPa`}
+                          tone={bt.passed === false ? 'danger' : 'success'}
+                          isDark={isDark}
+                          dense
+                        />
+                      ))}
+                    </Stack>
+                  )}
+
+                  {onRecordBreakTest && s.id && (
+                    <Box sx={{ mt: 1.25 }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        startIcon={<Iconify icon="ph:hammer-fill" width={16} />}
+                        onClick={() => {
+                          setBreakTarget(s);
+                          setBreakAgeDays(28);
+                          setBreakLoadKn('');
+                          setBreakStrengthMpa('');
+                          setBreakPassed(true);
+                          setBreakNotes('');
+                        }}
+                        sx={{ borderRadius: '999px', fontWeight: 700 }}
+                      >
+                        ثبت نتیجه شکست بتن
+                      </Button>
+                    </Box>
+                  )}
                 </Box>
               ))}
             </Stack>
           </CardContent>
         </Card>
       )}
+
+      <Dialog open={Boolean(breakTarget)} onClose={() => setBreakTarget(null)} fullWidth maxWidth="xs" dir="rtl">
+        <DialogTitle sx={{ fontWeight: 800 }}>
+          ثبت نتیجه شکست نمونه {breakTarget?.sampleCode}
+        </DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.75} sx={{ mt: 1 }}>
+            <TextField
+              select
+              label="سن نمونه (روز)"
+              value={breakAgeDays}
+              onChange={(e) => setBreakAgeDays(Number(e.target.value))}
+              fullWidth
+            >
+              {[3, 7, 14, 28, 42, 90].map((d) => (
+                <MenuItem key={d} value={d}>
+                  {toPersianNumber(d)} روزه
+                </MenuItem>
+              ))}
+            </TextField>
+            <TextField
+              label="مقاومت فشاری (MPa) *"
+              type="number"
+              value={breakStrengthMpa}
+              onChange={(e) => setBreakStrengthMpa(e.target.value)}
+              fullWidth
+              inputProps={{ dir: 'ltr', step: '0.1', min: 0 }}
+            />
+            <TextField
+              label="نیروی گسیختگی (kN)"
+              type="number"
+              value={breakLoadKn}
+              onChange={(e) => setBreakLoadKn(e.target.value)}
+              fullWidth
+              inputProps={{ dir: 'ltr', step: '0.1', min: 0 }}
+            />
+            <FormControlLabel
+              control={<Switch checked={breakPassed} onChange={(e) => setBreakPassed(e.target.checked)} color="success" />}
+              label="نتیجه مطابق رده مقاومتی طرح (قبول)"
+            />
+            <TextField
+              label="توضیحات آزمایش شکست"
+              value={breakNotes}
+              onChange={(e) => setBreakNotes(e.target.value)}
+              multiline
+              rows={2}
+              fullWidth
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setBreakTarget(null)} disabled={savingBreak}>
+            انصراف
+          </Button>
+          <Button
+            variant="contained"
+            disabled={savingBreak || !breakStrengthMpa || Number(breakStrengthMpa) <= 0}
+            onClick={async () => {
+              if (!breakTarget?.id || !onRecordBreakTest) return;
+              setSavingBreak(true);
+              try {
+                await onRecordBreakTest(breakTarget.id, {
+                  ageDays: breakAgeDays,
+                  compressiveStrengthMpa: Number(breakStrengthMpa),
+                  breakingLoadKn: breakLoadKn ? Number(breakLoadKn) : null,
+                  passed: breakPassed,
+                  notes: breakNotes.trim() || null,
+                });
+                setBreakTarget(null);
+              } finally {
+                setSavingBreak(false);
+              }
+            }}
+          >
+            ثبت نتیجه شکست
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 }

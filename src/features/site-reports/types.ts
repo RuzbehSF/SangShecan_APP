@@ -190,6 +190,17 @@ export interface TruckCheck {
   };
 }
 
+export interface SampleBreakTest {
+  id: string;
+  ageDays: number;
+  breakingLoadKn?: number | null;
+  compressiveStrengthMpa: number;
+  specimenWeightKg?: number | null;
+  passed?: boolean;
+  testedAt: string;
+  notes?: string | null;
+}
+
 export interface SiteSample {
   id?: string;
   clientId?: string | null;
@@ -207,6 +218,7 @@ export interface SiteSample {
   sampledByName?: string | null;
   sampledAt?: string;
   isOfflineUnsent?: boolean;
+  breakTests?: SampleBreakTest[];
   orderSummary?: {
     id: string;
     orderNumber?: string;

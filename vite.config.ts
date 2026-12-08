@@ -16,7 +16,8 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
+    host: host || true,
+    open: !process.env.TAURI_ENV_PLATFORM,
     hmr: host
       ? {
           protocol: 'ws',

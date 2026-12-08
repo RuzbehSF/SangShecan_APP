@@ -16,10 +16,11 @@ import { Iconify } from '@/components/ui/iconify';
 import { useAuthContext } from '@/features/auth/AuthContext';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiBaseUrl, setApiBaseUrl } from '@/shared/api/client';
+import { demoDb } from '@/shared/db/demoDb';
 import { getPrecisionPalette } from '@/shared/theme/precision-ui';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, signOut } = useAuthContext();
+  const { user } = useAuthContext();
   const { isDark, toggleDarkMode } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
 
@@ -106,12 +107,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Iconify icon={isDark ? 'ph:sun-fill' : 'ph:moon-fill'} width={19} />
               </IconButton>
             </Tooltip>
-
-            <Tooltip title="خروج از حساب">
-              <IconButton size="small" onClick={signOut} color="error" aria-label="خروج">
-                <Iconify icon="ph:sign-out" width={19} />
-              </IconButton>
-            </Tooltip>
           </Stack>
         </Stack>
       </Box>
@@ -132,11 +127,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             inputProps={{ dir: 'ltr' }}
           />
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setSettingsOpen(false)}>انصراف</Button>
-          <Button variant="contained" onClick={handleSaveServerUrl}>
-            ذخیره
+        <DialogActions sx={{ justifyContent: 'space-between', px: 3, pb: 2 }}>
+          <Button
+            color="error"
+            size="small"
+            onClick={async () => {
+              await demoDb.reset();
+              setSettingsOpen(false);
+              toast.success('دیتابیس محلی پاک‌سازی شد');
+              window.location.reload();
+            }}
+          >
+            پاک‌سازی دیتابیس محلی
           </Button>
+          <Box>
+            <Button onClick={() => setSettingsOpen(false)}>انصراف</Button>
+            <Button variant="contained" onClick={handleSaveServerUrl}>
+              ذخیره
+            </Button>
+          </Box>
         </DialogActions>
       </Dialog>
     </Box>

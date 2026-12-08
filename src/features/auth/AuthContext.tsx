@@ -6,6 +6,11 @@ import {
 } from '@/shared/api/client';
 
 const CACHED_USER_KEY = 'smartbeton_cached_user';
+const DEFAULT_LOCAL_USER: AuthUser = {
+  id: 'local-site-expert',
+  displayName: 'کارشناس آزمایشگاه کارگاه',
+  role: 'PROJECT_SITE_EXPERT',
+};
 
 export interface AuthUser {
   id: string;
@@ -60,8 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     const token = localStorage.getItem(JWT_STORAGE_KEY);
     if (!token) {
-      setUser(null);
-      writeCachedUser(null);
+      setUser(readCachedUser() ?? DEFAULT_LOCAL_USER);
       setLoading(false);
       return;
     }
@@ -78,16 +82,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ('statusCode' in err || ('response' in err && Boolean((err as { response?: unknown }).response)));
 
       if (!hasResponse) {
-        const cached = readCachedUser();
-        if (cached) {
-          setUser(cached);
-        } else {
-          setUser({ id: 'offline-user', displayName: 'کارشناس کارگاه (آفلاین)' });
-        }
+        setUser(readCachedUser() ?? DEFAULT_LOCAL_USER);
       } else {
         localStorage.removeItem(JWT_STORAGE_KEY);
         writeCachedUser(null);
-        setUser(null);
+        setUser(DEFAULT_LOCAL_USER);
       }
     } finally {
       setLoading(false);
@@ -100,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const handleUnauthorized = () => {
-      setUser(null);
+      setUser(DEFAULT_LOCAL_USER);
       writeCachedUser(null);
     };
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
@@ -130,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(() => {
     localStorage.removeItem(JWT_STORAGE_KEY);
     writeCachedUser(null);
-    setUser(null);
+    setUser(DEFAULT_LOCAL_USER);
   }, []);
 
   const value = useMemo<AuthContextValue>(

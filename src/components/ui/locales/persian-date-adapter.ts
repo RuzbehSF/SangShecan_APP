@@ -14,7 +14,8 @@ export class PersianDateFnsJalaliAdapter extends AdapterDateFnsJalali {
     const parse = this.parse;
     const formatByString = this.formatByString;
 
-    this.parse = (value, format) => parse(toEnglishNumber(value), format);
+    this.parse = (value, format) =>
+      parse(typeof value === 'string' ? toEnglishNumber(value) : '', format);
     this.formatByString = (value, format) => toPersianNumber(formatByString(value, format));
   }
 }

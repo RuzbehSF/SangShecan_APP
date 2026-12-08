@@ -177,6 +177,30 @@ export function LoginPage() {
           >
             {submitting ? <CircularProgress size={22} color="inherit" /> : 'ورود به پنل کارشناس'}
           </Button>
+
+          {import.meta.env.DEV && (
+            <Button
+              type="button"
+              variant="outlined"
+              fullWidth
+              onClick={() => {
+                localStorage.setItem('jwt_access_token', 'dev-preview-token');
+                localStorage.setItem(
+                  'smartbeton_cached_user',
+                  JSON.stringify({
+                    id: 'dev-preview-user',
+                    displayName: 'کارشناس آزمایشگاه (حالت پیش‌نمایش)',
+                    role: 'PROJECT_SITE_EXPERT',
+                  }),
+                );
+                window.location.hash = '#/';
+                window.location.reload();
+              }}
+              sx={{ minHeight: 42, fontWeight: 700, borderRadius: '999px' }}
+            >
+              ورود پیش‌نمایش UI (بدون نیاز به سرور)
+            </Button>
+          )}
         </Stack>
       </Card>
     </Box>
