@@ -43,7 +43,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <Box
       dir="rtl"
       sx={{
-        minHeight: '100dvh',
+        position: 'fixed',
+        inset: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
         bgcolor: p.canvas,
         color: p.textPrimary,
       }}
@@ -51,13 +55,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Box
         component="header"
         sx={{
-          position: 'sticky',
-          top: 0,
+          flexShrink: 0,
           zIndex: 1100,
           bgcolor: p.surface,
           borderBottom: `1px solid ${p.border}`,
           px: { xs: 1.5, sm: 2.5 },
-          py: 1,
+          pt: 'calc(8px + env(safe-area-inset-top, 0px))',
+          pb: 1,
         }}
       >
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
@@ -111,7 +115,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Stack>
       </Box>
 
-      <Box component="main">{children}</Box>
+      <Box
+        component="main"
+        id="app-scroll-container"
+        sx={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'pan-y',
+          overscrollBehaviorY: 'contain',
+        }}
+      >
+        {children}
+      </Box>
+
+      <Box id="app-bottom-nav-slot" sx={{ flexShrink: 0, zIndex: 1200 }} />
 
       <Dialog open={settingsOpen} onClose={() => setSettingsOpen(false)} fullWidth maxWidth="xs" dir="rtl">
         <DialogTitle sx={{ fontWeight: 800 }}>تنظیمات اتصال به سرور</DialogTitle>

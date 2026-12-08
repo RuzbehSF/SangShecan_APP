@@ -495,7 +495,7 @@ export function SiteSamplingForm({
         </Card>
       )}
 
-      <Dialog open={Boolean(breakTarget)} onClose={() => setBreakTarget(null)} fullWidth maxWidth="xs" dir="rtl">
+      <Dialog open={Boolean(breakTarget)} onClose={() => setBreakTarget(null)} fullWidth maxWidth="xs" dir="rtl" scroll="paper">
         <DialogTitle sx={{ fontWeight: 800 }}>
           ثبت نتیجه شکست نمونه {breakTarget?.sampleCode}
         </DialogTitle>

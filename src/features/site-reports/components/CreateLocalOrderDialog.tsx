@@ -83,7 +83,7 @@ export function CreateLocalOrderDialog({ open, onClose, onCreated }: Props) {
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" dir="rtl">
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" dir="rtl" scroll="paper">
       <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
         <Iconify icon="ph:plus-circle-fill" width={22} sx={{ color: p.tones.brand.fg }} />
         ثبت سفارش / مأموریت جدید

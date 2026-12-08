@@ -68,7 +68,40 @@ function ThemedApp() {
             fontFamily: `'Vazirmatn', system-ui, -apple-system, sans-serif`,
           },
           shape: {
-            borderRadius: 10,
+            borderRadius: 12,
+          },
+          components: {
+            MuiButton: {
+              styleOverrides: {
+                root: {
+                  borderRadius: 12,
+                  fontWeight: 700,
+                  textTransform: 'none',
+                },
+              },
+            },
+            MuiOutlinedInput: {
+              styleOverrides: {
+                root: {
+                  borderRadius: 12,
+                },
+              },
+            },
+            MuiCard: {
+              styleOverrides: {
+                root: {
+                  borderRadius: 16,
+                },
+              },
+            },
+            MuiDialog: {
+              styleOverrides: {
+                paper: {
+                  borderRadius: 20,
+                  margin: 16,
+                },
+              },
+            },
           },
         },
         faIR,

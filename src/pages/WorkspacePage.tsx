@@ -62,7 +62,8 @@ export function WorkspacePage() {
         maxWidth: 920,
         mx: 'auto',
         px: { xs: 1.5, sm: 2.5 },
-        py: 2,
+        pt: 2,
+        pb: 'calc(24px + env(safe-area-inset-bottom, 0px))',
       }}
     >
       <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>

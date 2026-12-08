@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
@@ -9,8 +10,6 @@ import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Badge from '@mui/material/Badge';
-import BottomNavigation from '@mui/material/BottomNavigation';
-import BottomNavigationAction from '@mui/material/BottomNavigationAction';
 import Paper from '@mui/material/Paper';
 import CircularProgress from '@mui/material/CircularProgress';
 import FormControl from '@mui/material/FormControl';
@@ -136,12 +135,17 @@ export function SiteExpertPanelMobileView() {
   const [recentReports, setRecentReports] = useState<SiteReport[]>([]);
   const [savingChecklist, setSavingChecklist] = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const [navSlotEl, setNavSlotEl] = useState<HTMLElement | null>(null);
   const localMode = isLocalDemoMode();
+
+  useEffect(() => {
+    setNavSlotEl(document.getElementById('app-bottom-nav-slot'));
+  }, []);
 
   const switchTab = (nextTab: number) => {
     setActiveTab(nextTab);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (typeof document !== 'undefined') {
+      document.getElementById('app-scroll-container')?.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
@@ -460,41 +464,46 @@ export function SiteExpertPanelMobileView() {
         textAlign: 'start',
         px: { xs: 1.5, sm: 2.5, md: 3 },
         pt: { xs: 1.5, sm: 2, md: 2.5 },
-        pb: { xs: 11, md: 4 },
+        pb: { xs: 2.5, md: 4 },
       }}
     >
-      {/* Precision Header Bar */}
+      {/* Compact Action Header */}
       <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        alignItems={{ xs: 'flex-start', sm: 'center' }}
+        direction={{ xs: 'row', sm: 'row' }}
+        alignItems="center"
         justifyContent="space-between"
-        spacing={1.5}
-        sx={{ pb: 2, mb: 2, borderBottom: `1px solid ${p.border}` }}
+        spacing={1}
+        sx={{ pb: 1.5, mb: 1.75, borderBottom: `1px solid ${p.border}` }}
       >
-        <Box>
+        <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: p.tones.brand.dot, flexShrink: 0 }} />
-            <Typography variant="h5" fontWeight={800} component="h1" sx={{ color: p.textPrimary }}>
+            <Typography
+              variant="h5"
+              fontWeight={800}
+              component="h1"
+              sx={{ color: p.textPrimary, fontSize: '1.35rem' }}
+            >
               پنل کارشناس سایت پروژه
             </Typography>
           </Stack>
-          <Typography variant="body2" sx={{ color: p.textSecondary, mt: 0.25 }}>
-            نظارت میدانی بتن‌ریزی، کنترل تراک‌میکسرها و نمونه‌گیری کارگاهی
-          </Typography>
         </Box>
 
         <Stack
           direction="row"
           spacing={1}
           alignItems="center"
-          flexWrap="wrap"
-          useFlexGap
+          sx={{ width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}
         >
-          <PrecisionStatusPill
-            label={localMode ? 'ذخیره محلی گوشی' : isOnline ? 'سامانه آنلاین' : 'حالت آفلاین'}
-            tone={localMode ? 'brand' : isOnline ? 'success' : 'warning'}
-            isDark={isDark}
-          />
+          <Button
+            size="small"
+            variant="contained"
+            onClick={() => setCreateOrderOpen(true)}
+            startIcon={<Iconify icon="ph:plus-circle-fill" width={18} />}
+            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 2, flex: { xs: 1, sm: 'none' } }}
+          >
+            ثبت سفارش جدید
+          </Button>
 
           {unsentCount > 0 && (
             <Button
@@ -509,7 +518,7 @@ export function SiteExpertPanelMobileView() {
                   <Iconify icon="ph:cloud-arrow-up" width={17} />
                 )
               }
-              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 36, px: 1.75 }}
+              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 1.75 }}
             >
               ارسال صف ({toPersianNumber(unsentCount)})
             </Button>
@@ -517,28 +526,18 @@ export function SiteExpertPanelMobileView() {
 
           <Button
             size="small"
-            variant="contained"
-            onClick={() => setCreateOrderOpen(true)}
-            startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
-            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 36, px: 1.75 }}
-          >
-            ثبت سفارش جدید
-          </Button>
-
-          <Button
-            size="small"
             variant="outlined"
             onClick={loadAssignments}
             startIcon={<Iconify icon="ph:arrows-clockwise" width={17} />}
-            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 36, px: 1.75 }}
+            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 42, px: 1.75 }}
           >
             به‌روزرسانی
           </Button>
         </Stack>
       </Stack>
 
-      {/* Offline / Pending Queue Warning Banner (only shown when offline or queued) */}
-      {(!isOnline || unsentCount > 0) && (
+      {/* Offline / Pending Queue Warning Banner (only shown when connected to server and offline/queued) */}
+      {!localMode && (!isOnline || unsentCount > 0) && (
         <TenantInfoAlert
           severity={isOnline ? 'info' : 'warning'}
           sx={{
@@ -596,7 +595,7 @@ export function SiteExpertPanelMobileView() {
           <Box
             key={kpi.label}
             sx={{
-              p: { xs: 1.5, sm: 2 },
+              p: { xs: 1.25, sm: 2 },
               borderBottom: { xs: idx < 2 ? `1px solid ${p.border}` : 'none', md: 'none' },
               borderInlineEnd: {
                 xs: idx % 2 === 0 ? `1px solid ${p.border}` : 'none',
@@ -604,14 +603,16 @@ export function SiteExpertPanelMobileView() {
               },
             }}
           >
-            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={0.5} sx={{ mb: 1 }}>
+            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={0.5} sx={{ mb: 0.5 }}>
               <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
                 <Iconify icon={kpi.icon} width={15} sx={{ color: p.textSecondary, flexShrink: 0 }} />
                 <Typography variant="caption" noWrap sx={{ color: p.textSecondary, fontWeight: 600 }}>
                   {kpi.label}
                 </Typography>
               </Stack>
-              <PrecisionStatusPill label={kpi.tag} tone={kpi.tone} isDark={isDark} hideDot />
+              <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
+                <PrecisionStatusPill label={kpi.tag} tone={kpi.tone} isDark={isDark} hideDot />
+              </Box>
             </Stack>
             <Typography
               variant="h5"
@@ -620,7 +621,7 @@ export function SiteExpertPanelMobileView() {
             >
               {toPersianNumber(kpi.value)}
             </Typography>
-            <Typography variant="caption" noWrap sx={{ color: p.textMuted, display: 'block', mt: 0.25 }}>
+            <Typography variant="caption" noWrap sx={{ color: p.textMuted, display: { xs: 'none', sm: 'block' }, mt: 0.25 }}>
               {kpi.sub}
             </Typography>
           </Box>
@@ -678,9 +679,9 @@ export function SiteExpertPanelMobileView() {
             position: 'sticky',
             top: 8,
             zIndex: 10,
-            mb: 2.5,
-            p: { xs: 1.5, sm: 2 },
-            borderRadius: '12px',
+            mb: 2,
+            p: { xs: 1.25, sm: 2 },
+            borderRadius: '14px',
             border: `1px solid ${p.tones.brand.border}`,
             bgcolor: p.surface,
             color: p.textPrimary,
@@ -720,7 +721,7 @@ export function SiteExpertPanelMobileView() {
                 )}
               </Stack>
               {selectedAddress && (
-                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', mt: 0.4 }}>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: { xs: 'none', sm: 'block' }, mt: 0.4 }}>
                   {selectedAddress}
                 </Typography>
               )}
@@ -768,7 +769,7 @@ export function SiteExpertPanelMobileView() {
           <CircularProgress />
         </Box>
       ) : (
-        <>
+        <Box key={activeTab} className="page-enter">
           {/* Tab 0: مأموریت‌های من */}
           {activeTab === 0 && (
             <Stack spacing={2}>
@@ -790,11 +791,8 @@ export function SiteExpertPanelMobileView() {
                     spacing={1.5}
                   >
                     <Box>
-                      <Typography variant="h6" fontWeight={800} sx={{ color: p.textPrimary }}>
-                        مأموریت‌های نظارت کارگاهی
-                      </Typography>
-                      <Typography variant="body2" sx={{ mt: 0.25, color: p.textSecondary }}>
-                        سفارش‌های تخصیص‌داده‌شده توسط مسئول آزمایشگاه همراه با روز و ساعت مقرر حضور در پروژه
+                      <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
+                        لیست سفارش‌ها
                       </Typography>
                     </Box>
 
@@ -860,11 +858,11 @@ export function SiteExpertPanelMobileView() {
                   >
                     <Iconify icon="ph:calendar-dots-fill" width={36} />
                   </Box>
-                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.75, color: p.textPrimary }}>
-                    هیچ مأموریتی در این بازه ثبت نشده است
+                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5, color: p.textPrimary }}>
+                    سفارشی ثبت نشده است
                   </Typography>
-                  <Typography variant="body2" sx={{ maxWidth: 460, mx: 'auto', mb: 2.5, color: p.textSecondary }}>
-                    به محض تخصیص سفارش توسط مسئول آزمایشگاه، با روز و ساعت مقرر در این بخش نمایش داده می‌شود. همچنین می‌توانید سوابق قبلی را مشاهده کنید.
+                  <Typography variant="body2" sx={{ maxWidth: 360, mx: 'auto', mb: 2, color: p.textSecondary }}>
+                    یک سفارش جدید ثبت کنید تا عملیات بتن‌ریزی و نمونه‌گیری را شروع کنید.
                   </Typography>
                   <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
                     <Button
@@ -1164,35 +1162,41 @@ export function SiteExpertPanelMobileView() {
                             selectAssignment(as);
                             switchTab(1);
                           }}
-                          sx={{ minHeight: 46, borderRadius: '999px', fontWeight: 700 }}
+                          sx={{ minHeight: 46, borderRadius: '14px', fontWeight: 700 }}
                         >
                           ورود به نظارت بتن‌ریزی
                         </Button>
-                        {mapsHref && (
-                          <Button
-                            component="a"
-                            href={mapsHref}
-                            target="_blank"
-                            rel="noopener"
-                            variant="outlined"
-                            onClick={(e) => e.stopPropagation()}
-                            startIcon={<Iconify icon="ph:map-pin-fill" />}
-                            sx={{ minHeight: 46, px: 2.25, borderRadius: '999px', fontWeight: 700, flexShrink: 0 }}
-                          >
-                            مسیریابی
-                          </Button>
-                        )}
-                        {contactPhone && (
-                          <Button
-                            component="a"
-                            href={`tel:${contactPhone}`}
-                            variant="outlined"
-                            onClick={(e) => e.stopPropagation()}
-                            startIcon={<Iconify icon="ph:phone-call-fill" />}
-                            sx={{ minHeight: 46, px: 2.25, borderRadius: '999px', fontWeight: 700, flexShrink: 0 }}
-                          >
-                            تماس با پروژه
-                          </Button>
+                        {(mapsHref || contactPhone) && (
+                          <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                            {mapsHref && (
+                              <Button
+                                component="a"
+                                href={mapsHref}
+                                target="_blank"
+                                rel="noopener"
+                                variant="outlined"
+                                fullWidth
+                                onClick={(e) => e.stopPropagation()}
+                                startIcon={<Iconify icon="ph:map-pin-fill" />}
+                                sx={{ minHeight: 44, px: 2, borderRadius: '14px', fontWeight: 700, whiteSpace: 'nowrap' }}
+                              >
+                                مسیریابی
+                              </Button>
+                            )}
+                            {contactPhone && (
+                              <Button
+                                component="a"
+                                href={`tel:${contactPhone}`}
+                                variant="outlined"
+                                fullWidth
+                                onClick={(e) => e.stopPropagation()}
+                                startIcon={<Iconify icon="ph:phone-call-fill" />}
+                                sx={{ minHeight: 44, px: 2, borderRadius: '14px', fontWeight: 700, whiteSpace: 'nowrap' }}
+                              >
+                                تماس با پروژه
+                              </Button>
+                            )}
+                          </Stack>
                         )}
                       </Stack>
                     </Card>
@@ -1255,19 +1259,19 @@ export function SiteExpertPanelMobileView() {
                   >
                     <Iconify icon="ph:drop-fill" width={30} />
                   </Box>
-                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.75, color: p.textPrimary }}>
-                    هنوز مأموریتی انتخاب نشده است
+                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5, color: p.textPrimary }}>
+                    سفارشی انتخاب نشده
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    برای ثبت چک‌لیست پیش‌بتن‌ریزی و کنترل تراک‌میکسرها، ابتدا از تب «مأموریت‌های من» یک سفارش را انتخاب کنید.
+                    ابتدا از بخش «مأموریت‌ها» یک سفارش انتخاب کنید.
                   </Typography>
                   <Button
                     variant="contained"
-                    onClick={() => setActiveTab(0)}
+                    onClick={() => switchTab(0)}
                     startIcon={<Iconify icon="ph:calendar-blank-fill" width={18} />}
                     sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 3 }}
                   >
-                    انتخاب مأموریت از فهرست
+                    انتخاب سفارش
                   </Button>
                 </Card>
               )}
@@ -1315,19 +1319,19 @@ export function SiteExpertPanelMobileView() {
                   >
                     <Iconify icon="ph:cube-fill" width={30} />
                   </Box>
-                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.75, color: p.textPrimary }}>
-                    هنوز مأموریتی انتخاب نشده است
+                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5, color: p.textPrimary }}>
+                    سفارشی انتخاب نشده
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    لطفاً ابتدا از تب «مأموریت‌های من» یک سفارش بتن‌ریزی را برای ثبت نمونه‌گیری انتخاب کنید.
+                    ابتدا از بخش «مأموریت‌ها» یک سفارش انتخاب کنید.
                   </Typography>
                   <Button
                     variant="contained"
-                    onClick={() => setActiveTab(0)}
+                    onClick={() => switchTab(0)}
                     startIcon={<Iconify icon="ph:calendar-blank-fill" width={18} />}
                     sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 3 }}
                   >
-                    انتخاب مأموریت از فهرست
+                    انتخاب سفارش
                   </Button>
                 </Card>
               )}
@@ -1373,19 +1377,19 @@ export function SiteExpertPanelMobileView() {
                   >
                     <Iconify icon="ph:file-text-fill" width={30} />
                   </Box>
-                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.75, color: p.textPrimary }}>
-                    هنوز مأموریتی انتخاب نشده است
+                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5, color: p.textPrimary }}>
+                    سفارشی انتخاب نشده
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    لطفاً ابتدا از تب «مأموریت‌های من» یک سفارش بتن‌ریزی را برای ثبت گزارش نهایی انتخاب کنید.
+                    ابتدا از بخش «مأموریت‌ها» یک سفارش انتخاب کنید.
                   </Typography>
                   <Button
                     variant="contained"
-                    onClick={() => setActiveTab(0)}
+                    onClick={() => switchTab(0)}
                     startIcon={<Iconify icon="ph:calendar-blank-fill" width={18} />}
                     sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 3 }}
                   >
-                    انتخاب مأموریت از فهرست
+                    انتخاب سفارش
                   </Button>
                 </Card>
               )}
@@ -1395,26 +1399,13 @@ export function SiteExpertPanelMobileView() {
           {/* Tab 4: کارتابل */}
           {activeTab === 4 && (
             <Stack spacing={2}>
-              <Box sx={{ mb: 0.5 }}>
-                <Typography variant="h6" fontWeight={900} sx={{ color: p.textPrimary }}>
-                  کارتابل و تماس با کنترل کیفی
-                </Typography>
-                <Typography variant="body2" sx={{ color: p.textSecondary }}>
-                  ارتباط مستقیم با سرپرست آزمایشگاه و مسئول کنترل کیفیت کارخانه
-                </Typography>
-              </Box>
-
-              <TenantInfoAlert severity="info" sx={{ fontWeight: 700 }}>
-                در صورت پرسش فنی یا ابهام از سوی کارفرما/ناظر و نبود اطلاعات کامل، بدون اظهارنظر قطعی با مسئول کنترل کیفیت تماس بگیرید. همچنین پیش از افزودن هرگونه آب یا افزودنی توسط پروژه، طبق استاندارد ۶۰۴۴ نمونه‌گیری شاهد انجام دهید.
-              </TenantInfoAlert>
-
-              <Card sx={{ borderRadius: '12px', border: '1px solid', borderColor: p.border, bgcolor: p.surface, p: { xs: 2.25, sm: 3 }, boxShadow: 'none' }}>
-                <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2 }}>
+              <Card sx={{ borderRadius: '16px', border: '1px solid', borderColor: p.border, bgcolor: p.surface, p: { xs: 2, sm: 3 }, boxShadow: p.cardShadow }}>
+                <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
                   <Box
                     sx={{
-                      width: 48,
-                      height: 48,
-                      borderRadius: '50%',
+                      width: 44,
+                      height: 44,
+                      borderRadius: '12px',
                       flexShrink: 0,
                       bgcolor: p.tones.brand.bg,
                       color: p.tones.brand.fg,
@@ -1423,21 +1414,17 @@ export function SiteExpertPanelMobileView() {
                       justifyContent: 'center',
                     }}
                   >
-                    <Iconify icon="ph:chat-circle-dots-fill" width={26} />
+                    <Iconify icon="ph:chat-circle-dots-fill" width={24} />
                   </Box>
                   <Box>
                     <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
-                      پیام مستقیم با سرپرست کنترل کیفی
+                      کارتابل و مکاتبات
                     </Typography>
                     <Typography variant="caption" sx={{ color: p.textSecondary }}>
-                      اطلاع‌رسانی فوری وضعیت کارگاه، افزودن آب غیرمجاز، خطای نظارت یا تأخیر تخلیه
+                      مشاهده کارهای ارجاع‌شده و نامه‌ها
                     </Typography>
                   </Box>
                 </Stack>
-
-                <Typography variant="body2" sx={{ mb: 2.5, color: p.textSecondary }}>
-                  در صورت بروز هرگونه مشکل اجرایی، رد بتن، کمبود قالب، تخلف راننده/اپراتور پمپ یا نیاز به هماهنگی با مسئول کنترل کیفیت، از طریق کارتابل یکپارچه پیام فوری ثبت کنید.
-                </Typography>
 
                 <Button
                   component={Link}
@@ -1447,76 +1434,103 @@ export function SiteExpertPanelMobileView() {
                   startIcon={<Iconify icon="ph:envelope" width={18} />}
                   sx={{ ...precisionPrimaryButtonSx(p), minHeight: 46 }}
                 >
-                  مشاهده کارتابل یکپارچه
+                  باز کردن کارتابل
                 </Button>
               </Card>
             </Stack>
           )}
-        </>
+        </Box>
       )}
 
-      {/* Fixed Bottom Navigation (mobile only) */}
-      <Paper
-        data-nav-card="true"
-        sx={{
-          display: { xs: 'block', md: 'none' },
-          position: 'fixed',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          zIndex: 1200,
-          borderRadius: 0,
-          borderTop: `1px solid ${p.border}`,
-          bgcolor: p.surface,
-          pb: 'calc(4px + env(safe-area-inset-bottom, 0px))',
-          boxShadow: p.cardShadow,
-          overflow: 'hidden',
-        }}
-        elevation={0}
-      >
-        <BottomNavigation
-          showLabels
-          value={activeTab}
-          onChange={(_, newValue) => switchTab(newValue)}
-          sx={{
-            height: 66,
-            bgcolor: 'transparent',
-            '& .MuiBottomNavigationAction-root': {
-              minWidth: 0,
-              py: 0.75,
-              color: p.textSecondary,
-              '&.Mui-selected': {
-                color: p.tones.brand.fg,
-              },
-            },
-            '& .MuiBottomNavigationAction-label': {
-              fontWeight: 700,
-              fontSize: 11.5,
-              mt: 0.25,
-            },
-            '& .Mui-selected .MuiBottomNavigationAction-label': {
-              fontWeight: 900,
-              fontSize: 12,
-            },
-          }}
-        >
-          {navItems.map((item, idx) => (
-            <BottomNavigationAction
-              key={item.mobileLabel}
-              label={item.mobileLabel}
-              icon={
-                idx === 3 ? (
-                  <Badge badgeContent={toPersianNumber(unsentCount)} invisible={unsentCount === 0} color="warning">
-                    <Iconify icon={item.icon} width={22} />
-                  </Badge>
-                ) : (
-                  <Iconify icon={item.icon} width={22} />
-                )
-              }
-            />
-          ))}
-        </BottomNavigation>
-      </Paper>
+      {/* Pinned Mobile Bottom Navigation (rendered outside scroll container via portal) */}
+      {navSlotEl &&
+        createPortal(
+          <Box
+            sx={{
+              display: { xs: 'block', md: 'none' },
+              px: 1.5,
+              pt: 0.75,
+              pb: 'calc(10px + env(safe-area-inset-bottom, 0px))',
+              bgcolor: 'transparent',
+            }}
+          >
+            <Paper
+              data-nav-card="true"
+              elevation={0}
+              sx={{
+                display: 'flex',
+                borderRadius: '22px',
+                border: `1px solid ${p.border}`,
+                bgcolor: isDark ? 'rgba(20, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+                boxShadow: '0 8px 28px rgba(15, 23, 42, 0.12)',
+                p: 0.75,
+                gap: 0.5,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              {navItems.map((item, idx) => {
+                const active = activeTab === idx;
+                return (
+                  <ButtonBase
+                    key={item.mobileLabel}
+                    onClick={() => switchTab(idx)}
+                    sx={{
+                      flex: 1,
+                      minWidth: 0,
+                      py: 0.85,
+                      px: 0.5,
+                      borderRadius: '16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 0.35,
+                      bgcolor: active ? p.tones.brand.bg : 'transparent',
+                      color: active ? p.tones.brand.fg : p.textSecondary,
+                      border: active ? `1px solid ${p.tones.brand.border}` : '1px solid transparent',
+                      transition: 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
+                    }}
+                  >
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
+                        transform: active ? 'scale(1.12)' : 'scale(1)',
+                      }}
+                    >
+                      {idx === 3 ? (
+                        <Badge badgeContent={toPersianNumber(unsentCount)} invisible={unsentCount === 0} color="warning">
+                          <Iconify icon={item.icon} width={22} />
+                        </Badge>
+                      ) : (
+                        <Iconify icon={item.icon} width={22} />
+                      )}
+                    </Box>
+                    <Typography
+                      component="span"
+                      noWrap
+                      sx={{
+                        fontSize: 10.5,
+                        lineHeight: 1.1,
+                        fontWeight: active ? 900 : 600,
+                        color: 'inherit',
+                        maxWidth: '100%',
+                      }}
+                    >
+                      {item.mobileLabel}
+                    </Typography>
+                  </ButtonBase>
+                );
+              })}
+            </Paper>
+          </Box>,
+          navSlotEl,
+        )}
 
       <CreateLocalOrderDialog
         open={createOrderOpen}
