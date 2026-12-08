@@ -1,0 +1,25 @@
+[package]
+name = "sangshecan-site-lab"
+version = "1.0.0"
+description = "SangShecan Mobile App - Project Site Laboratory Specialist Panel"
+authors = ["SmartBeton"]
+edition = "2021"
+
+[lib]
+name = "sangshecan_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+panic = "abort"
+codegen-units = 16
+lto = false
+opt-level = "s"
+strip = true

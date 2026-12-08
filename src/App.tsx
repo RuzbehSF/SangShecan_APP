@@ -1,0 +1,145 @@
+import React, { useMemo } from 'react';
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import createCache from '@emotion/cache';
+import { CacheProvider } from '@emotion/react';
+import rtlPlugin from '@mui/stylis-plugin-rtl';
+import { prefixer } from 'stylis';
+import Box from '@mui/material/Box';
+import CircularProgress from '@mui/material/CircularProgress';
+import CssBaseline from '@mui/material/CssBaseline';
+import { createTheme, ThemeProvider } from '@mui/material/styles';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { faIR } from '@mui/x-date-pickers/locales';
+import { Toaster } from 'sonner';
+
+import { PersianDateFnsJalaliAdapter } from '@/components/ui/locales/persian-date-adapter';
+import { AppShell } from '@/components/AppShell';
+import { AuthProvider, useAuthContext } from '@/features/auth/AuthContext';
+import { SiteExpertPanelMobileView } from '@/features/site-reports/views/SiteExpertPanelMobileView';
+import { TenantThemeProvider, useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
+import { LoginPage } from '@/pages/LoginPage';
+import { SamplingRosterPage } from '@/pages/SamplingRosterPage';
+import { WorkspacePage } from '@/pages/WorkspacePage';
+import { getPrecisionPalette } from '@/shared/theme/precision-ui';
+
+const rtlCache = createCache({
+  key: 'muirtl',
+  stylisPlugins: [prefixer, rtlPlugin],
+});
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { authenticated, loading } = useAuthContext();
+
+  if (loading) {
+    return (
+      <Box sx={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <CircularProgress />
+      </Box>
+    );
+  }
+
+  if (!authenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <AppShell>{children}</AppShell>;
+}
+
+function ThemedApp() {
+  const { isDark } = useTenantPageTheme();
+  const p = getPrecisionPalette(isDark);
+
+  const theme = useMemo(
+    () =>
+      createTheme(
+        {
+          direction: 'rtl',
+          palette: {
+            mode: isDark ? 'dark' : 'light',
+            primary: {
+              main: p.tones.brand.fg,
+            },
+            background: {
+              default: p.canvas,
+              paper: p.surface,
+            },
+            text: {
+              primary: p.textPrimary,
+              secondary: p.textSecondary,
+            },
+          },
+          typography: {
+            fontFamily: `'Vazirmatn', system-ui, -apple-system, sans-serif`,
+          },
+          shape: {
+            borderRadius: 10,
+          },
+        },
+        faIR,
+      ),
+    [isDark, p],
+  );
+
+  return (
+    <CacheProvider value={rtlCache}>
+      <ThemeProvider theme={theme}>
+        <CssBaseline />
+        <LocalizationProvider
+          dateAdapter={PersianDateFnsJalaliAdapter as any}
+          adapterLocale="fa"
+          localeText={faIR.components.MuiLocalizationProvider.defaultProps.localeText}
+        >
+          <Toaster position="top-center" richColors dir="rtl" />
+          <AuthProvider>
+            <HashRouter>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute>
+                      <SiteExpertPanelMobileView />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/site-reports"
+                  element={
+                    <ProtectedRoute>
+                      <SiteExpertPanelMobileView />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/workspace"
+                  element={
+                    <ProtectedRoute>
+                      <WorkspacePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/laboratory/sampling-roster"
+                  element={
+                    <ProtectedRoute>
+                      <SamplingRosterPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </HashRouter>
+          </AuthProvider>
+        </LocalizationProvider>
+      </ThemeProvider>
+    </CacheProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <TenantThemeProvider>
+      <ThemedApp />
+    </TenantThemeProvider>
+  );
+}
