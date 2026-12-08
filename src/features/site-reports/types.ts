@@ -1,8 +1,23 @@
+export interface MixDesignPaperSpec {
+  code?: string | null;
+  cementKgM3?: number | null;
+  waterCementRatio?: string | null;
+  sandKgM3?: number | null;
+  gravelKgM3?: number | null;
+  additiveName?: string | null;
+  additiveDose?: string | null;
+  paperNote?: string | null;
+}
+
 export interface PrePourChecklist {
   // آماده‌سازی پیش از حرکت در کارخانه (بند ۱)
   factoryPrepConfirmed?: boolean;
   preparedMoldCount?: number;
   plasticizerTypeAmount?: string;
+  equipmentChecked?: Record<string, boolean>;
+  plannedSampleGroups?: number;
+  plannedMoldCount?: number;
+  departedAt?: string | null;
   // شرایط پروژه و توافق با نماینده (بند ۲)
   sectionType?: string;
   pumpLineLengthMeters?: number;
@@ -54,6 +69,12 @@ export interface SiteOrderSummary {
   requestedDeliveryAt?: string | null;
   scheduledStartAt?: string | null;
   customerCoordinatedTimeSlot?: string | null;
+  productionStartTime?: string | null;
+  pourStartTime?: string | null;
+  targetStrengthMpa?: number | null;
+  maxAggregateSizeMm?: number | null;
+  mixDesignCode?: string | null;
+  mixDesignPaper?: MixDesignPaperSpec | null;
 }
 
 export interface SiteAssignment {
@@ -171,6 +192,10 @@ export interface TruckCheck {
   checkedByName?: string | null;
   checkedAt?: string;
   isOfflineUnsent?: boolean;
+  ambientTempC?: number | null;
+  concreteType?: string | null;
+  confirmedSampleGroups?: number | null;
+  confirmedMoldCount?: number | null;
   orderSummary?: {
     id: string;
     orderNumber?: string;
@@ -199,6 +224,14 @@ export interface SampleBreakTest {
   passed?: boolean;
   testedAt: string;
   notes?: string | null;
+  operatorName?: string | null;
+  machineCode?: string | null;
+  specimens?: Array<{
+    index: number;
+    weightKg?: number | null;
+    loadKn?: number | null;
+    strengthMpa: number;
+  }>;
 }
 
 export interface SiteSample {
@@ -212,6 +245,11 @@ export interface SiteSample {
   weatherCondition?: string | null;
   ambientTempC?: number | null;
   cubeCount: number;
+  specimenShape?: 'CUBE' | 'CYLINDER';
+  dimensionsMm?: string;
+  plannedAgeDays?: number[];
+  custodyStatus?: 'AT_SITE' | 'RECEIVED_AT_LAB' | 'TESTED';
+  collectedAt?: string | null;
   photos: string[];
   notes?: string | null;
   sampledByUserId?: string;

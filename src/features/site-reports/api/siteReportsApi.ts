@@ -285,6 +285,10 @@ export const siteReportsApi = {
     return demoDb.addSampleBreakTest(sampleId, breakTest);
   },
 
+  markSampleCollected: async (sampleId: string, collectedAt?: string): Promise<SiteSample> => {
+    return demoDb.markSampleCollected(sampleId, collectedAt);
+  },
+
   // Reports
   recordReport: async (payload: SiteReport): Promise<SiteReport> => {
     if (isLocalDemoMode()) {

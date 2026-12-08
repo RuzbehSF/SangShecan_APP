@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import Box from '@mui/material/Box';
@@ -15,7 +15,6 @@ import CircularProgress from '@mui/material/CircularProgress';
 import FormControl from '@mui/material/FormControl';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
-import IconButton from '@mui/material/IconButton';
 import { toast } from 'sonner';
 
 import { Iconify } from '@/components/ui/iconify';
@@ -32,15 +31,18 @@ import {
   precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import { displayDate, displayM3 } from '@/features/orders/utils/display';
-import { pumpTypeLabel } from '@/features/orders/constants/pump-types';
+import { displayDate } from '@/features/orders/utils/display';
 import { toPersianNumber } from '@/lib/utils/persian-utils';
 import { isLocalDemoMode } from '@/shared/api/client';
 import { notifyApiError } from '@/shared/api/parse-api-error';
 import { siteReportsApi } from '../api/siteReportsApi';
 import { PrePourChecklist, SampleBreakTest, SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
+import { calculateSuggestedSampling, computeBreakSchedule, isSampleAwaitingPickup } from '../utils/qcCalculations';
 import { CreateLocalOrderDialog } from '../components/CreateLocalOrderDialog';
-import { PrePourChecklistCard } from '../components/PrePourChecklistCard';
+import { DispatchEquipmentChecklistCard } from '../components/DispatchEquipmentChecklistCard';
+import { LabTestingConsole } from '../components/LabTestingConsole';
+import { OrderDossierCard } from '../components/OrderDossierCard';
+import { ReportExportCenter } from '../components/ReportExportCenter';
 import { TruckCheckConsole } from '../components/TruckCheckConsole';
 import { SiteSamplingForm } from '../components/SiteSamplingForm';
 import { SiteFinalReportForm } from '../components/SiteFinalReportForm';
@@ -66,26 +68,6 @@ function getTehranTodayIso(): string {
   }).format(new Date());
 }
 
-function buildMapsUrl(
-  latitude?: number | null,
-  longitude?: number | null,
-  address?: string | null,
-): string | null {
-  if (
-    typeof latitude === 'number' &&
-    typeof longitude === 'number' &&
-    Number.isFinite(latitude) &&
-    Number.isFinite(longitude)
-  ) {
-    return `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
-  }
-  const trimmed = address?.trim();
-  if (trimmed) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`;
-  }
-  return null;
-}
-
 function resolveAddress(as: SiteAssignment): string | null {
   return (
     as.orderSummary?.destinationAddress ||
@@ -106,7 +88,7 @@ function resolveCustomerName(as: SiteAssignment): string {
 }
 
 function resolveOrderNumber(as: SiteAssignment): string {
-  return as.orderSummary?.orderNumber || as.order?.orderNumber || 'بتن‌ریزی';
+  return toPersianNumber(as.orderSummary?.orderNumber || as.order?.orderNumber || 'بتن‌ریزی');
 }
 
 function resolveScheduledTime(as: SiteAssignment): string | null {
@@ -132,7 +114,10 @@ export function SiteExpertPanelMobileView() {
 
   const [recentTruckChecks, setRecentTruckChecks] = useState<TruckCheck[]>([]);
   const [recentSamples, setRecentSamples] = useState<SiteSample[]>([]);
+  const [allSamples, setAllSamples] = useState<SiteSample[]>([]);
   const [recentReports, setRecentReports] = useState<SiteReport[]>([]);
+  const [siteStep, setSiteStep] = useState<0 | 1 | 2>(0);
+  const [samplingInitialPlate, setSamplingInitialPlate] = useState<string>('');
   const [savingChecklist, setSavingChecklist] = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [navSlotEl, setNavSlotEl] = useState<HTMLElement | null>(null);
@@ -198,6 +183,11 @@ export function SiteExpertPanelMobileView() {
     loadAssignments();
   }, [loadAssignments]);
 
+  const loadAllSamples = useCallback(async () => {
+    const list = await siteReportsApi.listSamples().catch(() => [] as SiteSample[]);
+    setAllSamples(list);
+  }, []);
+
   const loadOrderRecords = useCallback(async (orderId?: string) => {
     if (!orderId) {
       setRecentTruckChecks([]);
@@ -214,6 +204,10 @@ export function SiteExpertPanelMobileView() {
     setRecentSamples(samples);
     setRecentReports(reports);
   }, []);
+
+  useEffect(() => {
+    void loadAllSamples();
+  }, [loadAllSamples]);
 
   const handleSync = useCallback(async () => {
     if (!navigator.onLine || syncing) return;
@@ -357,9 +351,29 @@ export function SiteExpertPanelMobileView() {
   const handleSaveSample = async (s: SiteSample) => {
     const saved = await siteReportsApi.recordSample(s);
     setRecentSamples((prev) => [saved, ...prev]);
+    setAllSamples((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
     bumpSelectedOrderStat('samplesCount');
     setUnsentCount(siteReportsApi.getQueueCount());
     toast.success(saved.isOfflineUnsent ? 'نمونه در صف آفلاین ذخیره شد' : 'نمونه‌گیری با موفقیت ثبت شد');
+  };
+
+  const handleMarkSampleCollected = async (sampleId: string) => {
+    const updated = await siteReportsApi.markSampleCollected(sampleId);
+    setAllSamples((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+    setRecentSamples((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+  };
+
+  const handleDeleteAssignment = async (assignmentId: string) => {
+    try {
+      await siteReportsApi.deleteAssignment(assignmentId);
+      setAssignments((prev) => prev.filter((item) => item.id !== assignmentId));
+      if (selectedAssignment?.id === assignmentId) {
+        setSelectedAssignment(null);
+      }
+      toast.success('سفارش حذف شد');
+    } catch (err) {
+      notifyApiError(err, 'خطا در حذف سفارش');
+    }
   };
 
   const handleRecordBreakTest = async (
@@ -368,7 +382,7 @@ export function SiteExpertPanelMobileView() {
   ) => {
     const updated = await siteReportsApi.addSampleBreakTest(sampleId, breakTest);
     setRecentSamples((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-    toast.success('نتیجه آزمایش شکست بتن ثبت شد');
+    setAllSamples((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
   };
 
   const handleSaveReport = async (r: SiteReport) => {
@@ -404,12 +418,20 @@ export function SiteExpertPanelMobileView() {
     0,
   );
 
+  const labBadgeCount = useMemo(() => {
+    const pickupCount = allSamples.filter((s) => isSampleAwaitingPickup(s)).length;
+    const dueBreakCount = allSamples.reduce((sum, s) => {
+      const sch = computeBreakSchedule(s.sampledAt, s.breakTests, s.plannedAgeDays ?? [3, 7, 28]);
+      return sum + sch.filter((item) => item.status === 'DUE_TODAY' || item.status === 'OVERDUE').length;
+    }, 0);
+    return pickupCount + dueBreakCount;
+  }, [allSamples]);
+
   const navItems = [
-    { label: 'مأموریت‌های من', mobileLabel: 'مأموریت‌ها', icon: 'ph:calendar-blank-fill', count: assignments.length },
-    { label: 'بتن‌ریزی', mobileLabel: 'بتن‌ریزی', icon: 'ph:drop-fill', count: 0 },
-    { label: 'نمونه‌گیری', mobileLabel: 'نمونه‌گیری', icon: 'ph:cube-fill', count: 0 },
-    { label: 'گزارش نهایی', mobileLabel: 'گزارش', icon: 'ph:file-text-fill', count: unsentCount },
-    { label: 'کارتابل', mobileLabel: 'کارتابل', icon: 'ph:tray-fill', count: 0 },
+    { label: 'سفارش‌ها', mobileLabel: 'سفارش‌ها', icon: 'ph:calendar-blank-fill', count: assignments.length },
+    { label: 'عملیات کارگاه', mobileLabel: 'کارگاه', icon: 'ph:drop-fill', count: 0 },
+    { label: 'آزمایشگاه و شکست', mobileLabel: 'آزمایشگاه', icon: 'ph:flask-fill', count: labBadgeCount },
+    { label: 'گزارش و خروجی', mobileLabel: 'گزارش', icon: 'ph:file-text-fill', count: unsentCount },
   ];
 
   const kpiCards: Array<{
@@ -469,24 +491,16 @@ export function SiteExpertPanelMobileView() {
     >
       {/* Compact Action Header */}
       <Stack
-        direction={{ xs: 'row', sm: 'row' }}
+        direction="row"
         alignItems="center"
         justifyContent="space-between"
         spacing={1}
-        sx={{ pb: 1.5, mb: 1.75, borderBottom: `1px solid ${p.border}` }}
+        sx={{ pb: 1, mb: 1.25, borderBottom: `1px solid ${p.border}` }}
       >
         <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: p.tones.brand.dot, flexShrink: 0 }} />
-            <Typography
-              variant="h5"
-              fontWeight={800}
-              component="h1"
-              sx={{ color: p.textPrimary, fontSize: '1.35rem' }}
-            >
-              پنل کارشناس سایت پروژه
-            </Typography>
-          </Stack>
+          <Typography variant="h6" fontWeight={800} component="h1" sx={{ color: p.textPrimary }}>
+            ORBIT LAB — کارشناس کارگاه
+          </Typography>
         </Box>
 
         <Stack
@@ -499,8 +513,8 @@ export function SiteExpertPanelMobileView() {
             size="small"
             variant="contained"
             onClick={() => setCreateOrderOpen(true)}
-            startIcon={<Iconify icon="ph:plus-circle-fill" width={18} />}
-            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 2, flex: { xs: 1, sm: 'none' } }}
+            startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
+            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.75, flex: { xs: 1, sm: 'none' } }}
           >
             ثبت سفارش جدید
           </Button>
@@ -513,14 +527,14 @@ export function SiteExpertPanelMobileView() {
               onClick={handleSync}
               startIcon={
                 syncing ? (
-                  <CircularProgress size={15} color="inherit" />
+                  <CircularProgress size={14} color="inherit" />
                 ) : (
-                  <Iconify icon="ph:cloud-arrow-up" width={17} />
+                  <Iconify icon="ph:cloud-arrow-up" width={16} />
                 )
               }
-              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 1.75 }}
+              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.5 }}
             >
-              ارسال صف ({toPersianNumber(unsentCount)})
+              ارسال ({toPersianNumber(unsentCount)})
             </Button>
           )}
 
@@ -528,8 +542,8 @@ export function SiteExpertPanelMobileView() {
             size="small"
             variant="outlined"
             onClick={loadAssignments}
-            startIcon={<Iconify icon="ph:arrows-clockwise" width={17} />}
-            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 42, px: 1.75 }}
+            startIcon={<Iconify icon="ph:arrows-clockwise" width={16} />}
+            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 38, px: 1.5 }}
           >
             به‌روزرسانی
           </Button>
@@ -541,47 +555,25 @@ export function SiteExpertPanelMobileView() {
         <TenantInfoAlert
           severity={isOnline ? 'info' : 'warning'}
           sx={{
-            mb: 2,
+            mb: 1.5,
             borderRadius: '12px',
             alignItems: 'center',
             fontWeight: 700,
           }}
-          action={
-            unsentCount > 0 ? (
-              <Button
-                size="small"
-                variant="contained"
-                disabled={syncing || !isOnline}
-                onClick={handleSync}
-                startIcon={
-                  syncing ? (
-                    <CircularProgress size={15} color="inherit" />
-                  ) : (
-                    <Iconify icon="ph:cloud-arrow-up" width={17} />
-                  )
-                }
-                sx={{ ...precisionPrimaryButtonSx(p), px: 2, whiteSpace: 'nowrap' }}
-              >
-                ارسال صف ({toPersianNumber(unsentCount)})
-              </Button>
-            ) : undefined
-          }
         >
           {!isOnline
-            ? 'ارتباط اینترنت برقرار نیست؛ گزارش‌ها و نمونه‌ها به‌صورت موقت روی دستگاه ذخیره می‌شوند.'
-            : `${toPersianNumber(unsentCount)} مورد ذخیرهٔ آفلاین آمادهٔ همگام‌سازی است.`}
+            ? 'حالت آفلاین فعال است؛ اطلاعات در دستگاه ذخیره می‌شوند.'
+            : `${toPersianNumber(unsentCount)} مورد در صف ارسال است.`}
         </TenantInfoAlert>
       )}
 
-      <Box sx={{ mb: 2 }}>
-        <RoleActionQueueCard title="کارهای ارجاع‌شده به کارشناس کارگاه" hideWhenEmpty />
-      </Box>
+      <RoleActionQueueCard title="ارجاعات کارتابل" hideWhenEmpty />
 
-      {/* Connected 4-Cell Precision KPI Strip */}
+      {/* Connected 4-Cell Precision KPI Strip (Desktop) */}
       <Box
         sx={{
-          display: 'grid',
-          gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(4, minmax(0, 1fr))' },
+          display: { xs: 'none', md: 'grid' },
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
           borderRadius: '12px',
           bgcolor: p.surface,
           border: `1px solid ${p.border}`,
@@ -634,7 +626,7 @@ export function SiteExpertPanelMobileView() {
         aria-label="بخش‌های پنل کارشناس کارگاه"
         sx={{
           display: { xs: 'none', md: 'grid' },
-          gridTemplateColumns: 'repeat(5, 1fr)',
+          gridTemplateColumns: 'repeat(4, 1fr)',
           gap: 0.75,
           p: 0.6,
           mb: 2.5,
@@ -658,7 +650,7 @@ export function SiteExpertPanelMobileView() {
                 whiteSpace: 'nowrap',
               }}
             >
-              {item.count > 0 && idx === 3 ? (
+              {item.count > 0 && (idx === 2 || idx === 3) ? (
                 <Badge badgeContent={toPersianNumber(item.count)} color="warning">
                   <Iconify icon={item.icon} width={18} />
                 </Badge>
@@ -671,165 +663,106 @@ export function SiteExpertPanelMobileView() {
         })}
       </Box>
 
-      {/* Persistent Selected Assignment Context Bar for Active Pour / Sampling / Report Tabs */}
-      {(activeTab === 1 || activeTab === 2 || activeTab === 3) && selectedAssignment && (
+      {/* Slim Selected Assignment Context Bar for Site Ops & Reports Tabs */}
+      {(activeTab === 1 || activeTab === 3) && selectedAssignment && (
         <Paper
           elevation={0}
           sx={{
-            position: 'sticky',
-            top: 8,
-            zIndex: 10,
-            mb: 2,
-            p: { xs: 1.25, sm: 2 },
-            borderRadius: '14px',
+            mb: 1.25,
+            px: 1.25,
+            py: 0.9,
+            borderRadius: '12px',
             border: `1px solid ${p.tones.brand.border}`,
             bgcolor: p.surface,
             color: p.textPrimary,
-            boxShadow: p.cardShadow,
           }}
         >
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.25}
-            alignItems={{ xs: 'stretch', sm: 'center' }}
-            justifyContent="space-between"
-          >
-            <Box sx={{ minWidth: 0 }}>
-              <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-                <PrecisionStatusPill
-                  label={`سفارش ${resolveOrderNumber(selectedAssignment)}`}
-                  tone="brand"
-                  isDark={isDark}
-                  hideDot
-                />
-                <Typography variant="body2" fontWeight={800} noWrap sx={{ color: p.textPrimary }}>
-                  {resolveCustomerName(selectedAssignment)}
-                </Typography>
-                <PrecisionStatusPill
-                  label={`${displayDate(selectedAssignment.assignedDate)}${selectedTime ? ` · ساعت ${toPersianNumber(selectedTime)}` : ''}`}
-                  tone={selectedAssignment.assignedDate === todayIso ? 'success' : 'neutral'}
-                  isDark={isDark}
-                  hideDot
-                />
-                {selectedAssignment.orderSummary?.concreteGrade && (
-                  <PrecisionStatusPill
-                    label={`رده ${selectedAssignment.orderSummary.concreteGrade}`}
-                    tone="neutral"
-                    isDark={isDark}
-                    hideDot
-                  />
-                )}
-              </Stack>
-              {selectedAddress && (
-                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: { xs: 'none', sm: 'block' }, mt: 0.4 }}>
-                  {selectedAddress}
-                </Typography>
-              )}
-            </Box>
-
+          <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
             {assignments.length > 1 ? (
-              <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 240 } }}>
+              <FormControl size="small" sx={{ flex: 1, minWidth: 0 }}>
                 <Select
                   value={selectedAssignment.id}
                   onChange={(event) => {
                     const next = assignments.find((item) => item.id === event.target.value);
                     if (next) selectAssignment(next);
                   }}
-                  sx={{ borderRadius: '999px', fontWeight: 700, minHeight: 40 }}
+                  sx={{ borderRadius: '10px', fontWeight: 800, fontSize: 13, minHeight: 36 }}
                 >
-                  {assignments.map((item) => {
-                    const t = resolveScheduledTime(item);
-                    return (
-                      <MenuItem key={item.id} value={item.id}>
-                        سفارش {resolveOrderNumber(item)} — {resolveCustomerName(item)}
-                        {t ? ` (${toPersianNumber(t)})` : ''}
-                      </MenuItem>
-                    );
-                  })}
+                  {assignments.map((item) => (
+                    <MenuItem key={item.id} value={item.id}>
+                      {resolveOrderNumber(item)} — {resolveCustomerName(item)}
+                    </MenuItem>
+                  ))}
                 </Select>
               </FormControl>
             ) : (
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => switchTab(0)}
-                startIcon={<Iconify icon="ph:arrow-right" width={16} />}
-                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 36, px: 1.75, flexShrink: 0 }}
-              >
-                فهرست مأموریت‌ها
-              </Button>
+              <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
+                <PrecisionStatusPill label={resolveOrderNumber(selectedAssignment)} tone="brand" isDark={isDark} hideDot dense />
+                <Typography variant="caption" fontWeight={800} noWrap sx={{ color: p.textPrimary }}>
+                  {resolveCustomerName(selectedAssignment)}
+                </Typography>
+              </Stack>
             )}
+
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => switchTab(0)}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.25, fontSize: 11.5, flexShrink: 0 }}
+            >
+              تغییر سفارش
+            </Button>
           </Stack>
         </Paper>
       )}
 
       {/* Main Tab Content */}
       {loading ? (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
+        <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
           <CircularProgress />
         </Box>
       ) : (
         <Box key={activeTab} className="page-enter">
-          {/* Tab 0: مأموریت‌های من */}
+          {/* Tab 0: سفارش‌ها */}
           {activeTab === 0 && (
-            <Stack spacing={2}>
-              {/* Unified Section Header & Range Filter Card */}
-              <Card
-                sx={{
-                  p: { xs: 1.75, sm: 2.25 },
-                  borderRadius: '12px',
-                  bgcolor: p.surface,
-                  border: `1px solid ${p.border}`,
-                  boxShadow: p.cardShadow,
-                }}
-              >
-                <Stack spacing={1.75}>
-                  <Stack
-                    direction={{ xs: 'column', md: 'row' }}
-                    justifyContent="space-between"
-                    alignItems={{ xs: 'flex-start', md: 'center' }}
-                    spacing={1.5}
-                  >
-                    <Box>
-                      <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
-                        لیست سفارش‌ها
-                      </Typography>
-                    </Box>
-
-                    {/* Date / Range Filter Pills */}
-                    <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-                      {(
-                        [
-                          { key: 'upcoming', label: 'امروز' },
-                          { key: 'today', label: 'فقط امروز' },
-                          { key: 'all', label: 'همه سوابق' },
-                          { key: 'date', label: 'انتخاب تاریخ' },
-                        ] as const
-                      ).map((item) => (
-                        <ButtonBase
-                          key={item.key}
-                          onClick={() => setRange(item.key)}
-                          sx={{ ...precisionBrandChipButtonSx(p, range === item.key), minHeight: 34, px: 1.5 }}
-                        >
-                          {item.label}
-                        </ButtonBase>
-                      ))}
-                    </Stack>
-                  </Stack>
-
-                  {range === 'date' && (
-                    <Box sx={{ maxWidth: { xs: '100%', sm: 240 } }}>
-                      <ShamsiDatePicker
-                        label="تاریخ مأموریت"
-                        value={pickedDate}
-                        onChange={(iso) => {
-                          if (iso) setPickedDate(iso);
-                        }}
-                      />
-                    </Box>
-                  )}
+            <Stack spacing={1.25}>
+              {/* Compact inline filter row */}
+              <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+                <Stack direction="row" spacing={0.6} alignItems="center">
+                  {(
+                    [
+                      { key: 'upcoming', label: 'امروز و بعد' },
+                      { key: 'today', label: 'امروز' },
+                      { key: 'all', label: 'همه' },
+                      { key: 'date', label: 'تاریخ' },
+                    ] as const
+                  ).map((item) => (
+                    <ButtonBase
+                      key={item.key}
+                      onClick={() => setRange(item.key)}
+                      sx={{ ...precisionBrandChipButtonSx(p, range === item.key), minHeight: 32, px: 1.25, fontSize: 12 }}
+                    >
+                      {item.label}
+                    </ButtonBase>
+                  ))}
                 </Stack>
-              </Card>
+
+                <Typography variant="caption" fontWeight={700} sx={{ color: p.textSecondary }}>
+                  {toPersianNumber(assignments.length)} سفارش
+                </Typography>
+              </Stack>
+
+              {range === 'date' && (
+                <Box sx={{ maxWidth: { xs: '100%', sm: 240 } }}>
+                  <ShamsiDatePicker
+                    label="تاریخ"
+                    value={pickedDate}
+                    onChange={(iso) => {
+                      if (iso) setPickedDate(iso);
+                    }}
+                  />
+                </Box>
+              )}
 
               {assignments.length === 0 ? (
                 <Card
@@ -911,325 +844,125 @@ export function SiteExpertPanelMobileView() {
                     gap: 2,
                   }}
                 >
-                {assignments.map((as) => {
-                  const isSelected = selectedAssignment?.id === as.id;
-                  const addr = resolveAddress(as);
-                  const summary = as.orderSummary;
-                  const timeStr = resolveScheduledTime(as);
-                  const mapsHref = buildMapsUrl(
-                    summary?.latitude ?? as.order?.latitude,
-                    summary?.longitude ?? as.order?.longitude,
-                    addr,
-                  );
-                  const contactPhone = summary?.customerPhone || as.order?.customer?.mobile || as.order?.customer?.phone;
-                  const isTodayMission = as.assignedDate === todayIso;
-
-                  return (
-                    <Card
+                  {assignments.map((as) => (
+                    <OrderDossierCard
                       key={as.id}
-                      onClick={() => selectAssignment(as)}
-                      sx={{
-                        borderRadius: '12px',
-                        border: isSelected ? '2px solid' : '1px solid',
-                        borderColor: isSelected ? p.tones.brand.fg : p.border,
-                        bgcolor: isSelected ? p.tones.brand.bg : p.surface,
-                        cursor: 'pointer',
-                        p: { xs: 2, sm: 2.5 },
-                        boxShadow: 'none',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        transition: 'border-color 0.15s ease, background-color 0.15s ease',
-                        '&:hover': {
-                          borderColor: p.tones.brand.border,
-                        },
+                      assignment={as}
+                      isSelected={selectedAssignment?.id === as.id}
+                      todayIso={todayIso}
+                      localMode={localMode}
+                      onEnterWorkflow={(target) => {
+                        selectAssignment(target);
+                        setSiteStep(0);
+                        switchTab(1);
                       }}
-                    >
-                      <Box>
-                      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1} sx={{ mb: 1.25 }}>
-                        <Box>
-                          <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap" useFlexGap>
-                            <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
-                              سفارش <bdi dir="ltr">{resolveOrderNumber(as)}</bdi>
-                            </Typography>
-                            {isTodayMission && (
-                              <PrecisionStatusPill isDark={isDark} dense hideDot tone="live" label="امروز" />
-                            )}
-                          </Stack>
-                          <Typography variant="body2" fontWeight={700} sx={{ mt: 0.25, color: p.textSecondary }}>
-                            کارفرما: {resolveCustomerName(as)}
-                            {summary?.destinationTitle ? ` · ${summary.destinationTitle}` : ''}
-                          </Typography>
-                        </Box>
-                        <Stack direction="row" spacing={0.5} alignItems="center">
-                          <PrecisionStatusPill
-                            isDark={isDark}
-                            label={
-                              as.status === 'COMPLETED'
-                                ? 'تکمیل‌شده'
-                                : as.status === 'IN_PROGRESS'
-                                  ? 'در حال بتن‌ریزی'
-                                  : as.status === 'CANCELLED'
-                                    ? 'لغوشده'
-                                    : 'منتظر شروع'
-                            }
-                            tone={
-                              as.status === 'COMPLETED'
-                                ? 'success'
-                                : as.status === 'IN_PROGRESS'
-                                  ? 'brand'
-                                  : as.status === 'CANCELLED'
-                                    ? 'danger'
-                                    : 'neutral'
-                            }
-                          />
-                          {localMode && (
-                            <IconButton
-                              size="small"
-                              color="error"
-                              aria-label="حذف سفارش"
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                await siteReportsApi.deleteAssignment(as.id);
-                                setAssignments((prev) => prev.filter((item) => item.id !== as.id));
-                                if (selectedAssignment?.id === as.id) {
-                                  setSelectedAssignment(null);
-                                }
-                                toast.success('سفارش حذف شد');
-                              }}
-                            >
-                              <Iconify icon="ph:trash" width={17} />
-                            </IconButton>
-                          )}
-                        </Stack>
-                      </Stack>
-
-                      {/* Date, Scheduled Time & Technical Specs */}
-                      <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: 1.25 }}>
-                        <PrecisionStatusPill
-                          isDark={isDark}
-                          dense
-                          hideDot
-                          tone="live"
-                          label={`تاریخ: ${displayDate(as.assignedDate)}`}
-                        />
-                        <PrecisionStatusPill
-                          isDark={isDark}
-                          dense
-                          hideDot
-                          tone={timeStr ? 'warning' : 'neutral'}
-                          label={timeStr ? `ساعت مقرر: ${toPersianNumber(timeStr)}` : 'ساعت مقرر ثبت نشده'}
-                        />
-                        {summary?.concreteGrade && (
-                          <PrecisionStatusPill isDark={isDark} dense hideDot tone="neutral" label={`رده ${summary.concreteGrade}`} />
-                        )}
-                        {summary?.volumeM3 != null && summary.volumeM3 > 0 && (
-                          <PrecisionStatusPill isDark={isDark} dense hideDot tone="neutral" label={displayM3(summary.volumeM3)} />
-                        )}
-                        {summary?.slumpMm != null && (
-                          <PrecisionStatusPill
-                            isDark={isDark}
-                            dense
-                            hideDot
-                            tone="neutral"
-                            label={`اسلامپ هدف: ${toPersianNumber(summary.slumpMm)} mm`}
-                          />
-                        )}
-                        {summary?.pumpType && (
-                          <PrecisionStatusPill isDark={isDark} dense hideDot tone="neutral" label={pumpTypeLabel(summary.pumpType)} />
-                        )}
-                      </Stack>
-
-                      {addr && (
-                        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1.25 }}>
-                          <Iconify icon="ph:map-pin-fill" width={18} sx={{ color: p.textSecondary, flexShrink: 0 }} />
-                          <Typography variant="body2" sx={{ color: p.textSecondary }}>
-                            {addr}
-                          </Typography>
-                        </Stack>
-                      )}
-
-                      {as.notes && (
-                        <TenantInfoAlert severity="info" sx={{ mb: 1.5, py: 0.75, fontSize: 12.5 }}>
-                          دستورالعمل مسئول آزمایشگاه: {as.notes}
-                        </TenantInfoAlert>
-                      )}
-
-                      {/* Progress summary chips */}
-                      <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap sx={{ mb: 1.75 }}>
-                        {(() => {
-                          const c = as.checklistPrePour || DEFAULT_CHECKLIST;
-                          const isPrePourComplete =
-                            Boolean(c.factoryPrepConfirmed) &&
-                            c.accessClear &&
-                            c.vibratorReady &&
-                            Boolean(c.initialGroutDiscarded) &&
-                            Boolean(c.vibrationBriefed) &&
-                            c.safetyConfirmed &&
-                            c.foremanSigned;
-                          const checksCnt = isSelected ? recentTruckChecks.length : (as.stats?.truckChecksCount ?? 0);
-                          const samplesCnt = isSelected ? recentSamples.length : (as.stats?.samplesCount ?? 0);
-                          const reportsCnt = isSelected ? recentReports.length : (as.stats?.reportsCount ?? 0);
-                          return (
-                            <>
-                              <ButtonBase
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  selectAssignment(as);
-                                  switchTab(1);
-                                }}
-                                sx={{
-                                  ...precisionBrandChipButtonSx(p, isPrePourComplete),
-                                  minHeight: 28,
-                                  px: 1.25,
-                                  gap: 0.5,
-                                  ...(isPrePourComplete && {
-                                    bgcolor: p.tones.success.bg,
-                                    borderColor: p.tones.success.border,
-                                    color: p.tones.success.fg,
-                                  }),
-                                }}
-                              >
-                                <Iconify icon={isPrePourComplete ? 'ph:check-circle-fill' : 'ph:clipboard-text-fill'} width={15} />
-                                <span>پیش‌بتن‌ریزی</span>
-                              </ButtonBase>
-                              <ButtonBase
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  selectAssignment(as);
-                                  switchTab(1);
-                                }}
-                                sx={{
-                                  ...precisionBrandChipButtonSx(p, checksCnt > 0),
-                                  minHeight: 28,
-                                  px: 1.25,
-                                  gap: 0.5,
-                                }}
-                              >
-                                <Iconify icon="ph:truck-fill" width={15} />
-                                <span>چک میکسر ({toPersianNumber(checksCnt)})</span>
-                              </ButtonBase>
-                              <ButtonBase
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  selectAssignment(as);
-                                  switchTab(2);
-                                }}
-                                sx={{
-                                  ...precisionBrandChipButtonSx(p, samplesCnt > 0),
-                                  minHeight: 28,
-                                  px: 1.25,
-                                  gap: 0.5,
-                                }}
-                              >
-                                <Iconify icon="ph:cube-fill" width={15} />
-                                <span>نمونه‌گیری ({toPersianNumber(samplesCnt)})</span>
-                              </ButtonBase>
-                              <ButtonBase
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  selectAssignment(as);
-                                  switchTab(3);
-                                }}
-                                sx={{
-                                  ...precisionBrandChipButtonSx(p, reportsCnt > 0),
-                                  minHeight: 28,
-                                  px: 1.25,
-                                  gap: 0.5,
-                                  ...(reportsCnt > 0 && {
-                                    bgcolor: p.tones.success.bg,
-                                    borderColor: p.tones.success.border,
-                                    color: p.tones.success.fg,
-                                  }),
-                                }}
-                              >
-                                <Iconify icon="ph:file-text-fill" width={15} />
-                                <span>گزارش نهایی ({toPersianNumber(reportsCnt)})</span>
-                              </ButtonBase>
-                            </>
-                          );
-                        })()}
-                      </Stack>
-                      </Box>
-
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-                        <Button
-                          variant={isSelected ? 'contained' : 'outlined'}
-                          color="primary"
-                          fullWidth
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectAssignment(as);
-                            switchTab(1);
-                          }}
-                          sx={{ minHeight: 46, borderRadius: '14px', fontWeight: 700 }}
-                        >
-                          ورود به نظارت بتن‌ریزی
-                        </Button>
-                        {(mapsHref || contactPhone) && (
-                          <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-                            {mapsHref && (
-                              <Button
-                                component="a"
-                                href={mapsHref}
-                                target="_blank"
-                                rel="noopener"
-                                variant="outlined"
-                                fullWidth
-                                onClick={(e) => e.stopPropagation()}
-                                startIcon={<Iconify icon="ph:map-pin-fill" />}
-                                sx={{ minHeight: 44, px: 2, borderRadius: '14px', fontWeight: 700, whiteSpace: 'nowrap' }}
-                              >
-                                مسیریابی
-                              </Button>
-                            )}
-                            {contactPhone && (
-                              <Button
-                                component="a"
-                                href={`tel:${contactPhone}`}
-                                variant="outlined"
-                                fullWidth
-                                onClick={(e) => e.stopPropagation()}
-                                startIcon={<Iconify icon="ph:phone-call-fill" />}
-                                sx={{ minHeight: 44, px: 2, borderRadius: '14px', fontWeight: 700, whiteSpace: 'nowrap' }}
-                              >
-                                تماس با پروژه
-                              </Button>
-                            )}
-                          </Stack>
-                        )}
-                      </Stack>
-                    </Card>
-                  );
-                })}
+                      onDelete={localMode ? (id) => void handleDeleteAssignment(id) : undefined}
+                    />
+                  ))}
                 </Box>
               )}
             </Stack>
           )}
 
-          {/* Tab 1: بتن‌ریزی جاری */}
+          {/* Tab 1: عملیات کارگاه (گام ۱ ابزار ← گام ۲ بتن‌ریزی ← گام ۳ نمونه‌گیری) */}
           {activeTab === 1 && (
-            <Stack spacing={2.5}>
+            <Stack spacing={2}>
               {selectedAssignment ? (
                 <>
-                  <PrePourChecklistCard
-                    key={`pre-${selectedAssignment.id}`}
-                    assignment={selectedAssignment}
-                    checklist={checklist}
-                    onChange={handleChecklistChange}
-                    onSave={handleSaveChecklist}
-                    saving={savingChecklist}
-                  />
+                  {/* 3-Step Horizontal Workflow Stepper */}
+                  <Box
+                    sx={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gap: 0.75,
+                      p: 0.75,
+                      borderRadius: '14px',
+                      bgcolor: p.surface,
+                      border: `1px solid ${p.border}`,
+                      boxShadow: p.cardShadow,
+                    }}
+                  >
+                    {[
+                      { step: 0 as const, label: '۱. ابزار و اعزام', icon: 'ph:list-checks-fill' },
+                      { step: 1 as const, label: '۲. ثبت بتن‌ریزی', icon: 'ph:drop-fill' },
+                      { step: 2 as const, label: '۳. نمونه‌گیری', icon: 'ph:cube-fill' },
+                    ].map((sItem) => {
+                      const active = siteStep === sItem.step;
+                      return (
+                        <ButtonBase
+                          key={sItem.step}
+                          onClick={() => setSiteStep(sItem.step)}
+                          sx={{
+                            ...precisionBrandChipButtonSx(p, active),
+                            minHeight: 40,
+                            gap: 0.6,
+                            fontSize: 12,
+                            px: 0.75,
+                          }}
+                        >
+                          <Iconify icon={sItem.icon} width={16} />
+                          <span>{sItem.label}</span>
+                        </ButtonBase>
+                      );
+                    })}
+                  </Box>
 
-                  <TruckCheckConsole
-                    key={`tc-${selectedAssignment.id}`}
-                    orderId={selectedAssignment.orderId}
-                    assignmentId={selectedAssignment.id}
-                    targetSlumpMm={selectedAssignment.orderSummary?.slumpMm ?? selectedAssignment.order?.slumpMm}
-                    dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
-                    onSaved={handleSaveTruckCheck}
-                    recentChecks={recentTruckChecks}
-                  />
+                  {siteStep === 0 && (
+                    <DispatchEquipmentChecklistCard
+                      key={`disp-${selectedAssignment.id}`}
+                      assignment={selectedAssignment}
+                      checklist={checklist}
+                      onChange={handleChecklistChange}
+                      onSaveAndContinue={async () => {
+                        await handleSaveChecklist();
+                        setSiteStep(1);
+                      }}
+                      saving={savingChecklist}
+                    />
+                  )}
+
+                  {siteStep === 1 && (
+                    <TruckCheckConsole
+                      key={`tc-${selectedAssignment.id}`}
+                      orderId={selectedAssignment.orderId}
+                      assignmentId={selectedAssignment.id}
+                      targetSlumpMm={selectedAssignment.orderSummary?.slumpMm ?? selectedAssignment.order?.slumpMm}
+                      orderSummary={selectedAssignment.orderSummary}
+                      suggestedSampleGroups={
+                        checklist.plannedSampleGroups ??
+                        calculateSuggestedSampling(selectedAssignment.orderSummary?.volumeM3).groups
+                      }
+                      suggestedMoldCount={
+                        checklist.plannedMoldCount ??
+                        calculateSuggestedSampling(selectedAssignment.orderSummary?.volumeM3).totalMolds
+                      }
+                      dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
+                      onSaved={handleSaveTruckCheck}
+                      onContinueToSampling={(plate) => {
+                        setSamplingInitialPlate(plate);
+                        setSiteStep(2);
+                      }}
+                      recentChecks={recentTruckChecks}
+                    />
+                  )}
+
+                  {siteStep === 2 && (
+                    <SiteSamplingForm
+                      key={`smp-${selectedAssignment.id}-${samplingInitialPlate}`}
+                      orderId={selectedAssignment.orderId}
+                      assignmentId={selectedAssignment.id}
+                      initialPlateNumber={samplingInitialPlate}
+                      suggestedMoldCount={
+                        checklist.plannedMoldCount ??
+                        calculateSuggestedSampling(selectedAssignment.orderSummary?.volumeM3).totalMolds
+                      }
+                      concreteGrade={selectedAssignment.orderSummary?.concreteGrade ?? selectedAssignment.order?.concreteGrade}
+                      dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
+                      onSaved={handleSaveSample}
+                      onRecordBreakTest={handleRecordBreakTest}
+                      recentSamples={recentSamples}
+                    />
+                  )}
                 </>
               ) : (
                 <Card
@@ -1278,77 +1011,36 @@ export function SiteExpertPanelMobileView() {
             </Stack>
           )}
 
-          {/* Tab 2: نمونه‌گیری */}
+          {/* Tab 2: آزمایشگاه و شکست */}
           {activeTab === 2 && (
-            <Stack spacing={2.5}>
-              {selectedAssignment ? (
-                <SiteSamplingForm
-                  key={`smp-${selectedAssignment.id}`}
-                  orderId={selectedAssignment.orderId}
-                  assignmentId={selectedAssignment.id}
-                  dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
-                  onSaved={handleSaveSample}
-                  onRecordBreakTest={handleRecordBreakTest}
-                  recentSamples={recentSamples}
-                />
-              ) : (
-                <Card
-                  sx={{
-                    p: { xs: 3, sm: 4 },
-                    textAlign: 'center',
-                    borderRadius: '12px',
-                    border: '1px dashed',
-                    borderColor: p.border,
-                    bgcolor: p.surface,
-                    boxShadow: 'none',
-                  }}
-                >
-                  <Box
-                    sx={{
-                      width: 60,
-                      height: 60,
-                      borderRadius: '50%',
-                      mx: 'auto',
-                      mb: 1.5,
-                      bgcolor: p.tones.brand.bg,
-                      color: p.tones.brand.fg,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Iconify icon="ph:cube-fill" width={30} />
-                  </Box>
-                  <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5, color: p.textPrimary }}>
-                    سفارشی انتخاب نشده
-                  </Typography>
-                  <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    ابتدا از بخش «مأموریت‌ها» یک سفارش انتخاب کنید.
-                  </Typography>
-                  <Button
-                    variant="contained"
-                    onClick={() => switchTab(0)}
-                    startIcon={<Iconify icon="ph:calendar-blank-fill" width={18} />}
-                    sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 3 }}
-                  >
-                    انتخاب سفارش
-                  </Button>
-                </Card>
-              )}
-            </Stack>
+            <LabTestingConsole
+              samples={allSamples}
+              assignments={assignments}
+              onMarkCollected={handleMarkSampleCollected}
+              onRecordBreakTest={handleRecordBreakTest}
+              onRefresh={() => void loadAllSamples()}
+            />
           )}
 
-          {/* Tab 3: گزارش نهایی */}
+          {/* Tab 3: گزارش و خروجی PDF / Excel */}
           {activeTab === 3 && (
             <Stack spacing={2.5}>
               {selectedAssignment ? (
-                <SiteFinalReportForm
-                  key={`rep-${selectedAssignment.id}`}
-                  orderId={selectedAssignment.orderId}
-                  assignmentId={selectedAssignment.id}
-                  recentReports={recentReports}
-                  onSaved={handleSaveReport}
-                />
+                <>
+                  <ReportExportCenter
+                    assignment={selectedAssignment}
+                    truckChecks={recentTruckChecks}
+                    samples={recentSamples}
+                    reports={recentReports}
+                  />
+                  <SiteFinalReportForm
+                    key={`rep-${selectedAssignment.id}`}
+                    orderId={selectedAssignment.orderId}
+                    assignmentId={selectedAssignment.id}
+                    recentReports={recentReports}
+                    onSaved={handleSaveReport}
+                  />
+                </>
               ) : (
                 <Card
                   sx={{
@@ -1393,50 +1085,6 @@ export function SiteExpertPanelMobileView() {
                   </Button>
                 </Card>
               )}
-            </Stack>
-          )}
-
-          {/* Tab 4: کارتابل */}
-          {activeTab === 4 && (
-            <Stack spacing={2}>
-              <Card sx={{ borderRadius: '16px', border: '1px solid', borderColor: p.border, bgcolor: p.surface, p: { xs: 2, sm: 3 }, boxShadow: p.cardShadow }}>
-                <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
-                  <Box
-                    sx={{
-                      width: 44,
-                      height: 44,
-                      borderRadius: '12px',
-                      flexShrink: 0,
-                      bgcolor: p.tones.brand.bg,
-                      color: p.tones.brand.fg,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Iconify icon="ph:chat-circle-dots-fill" width={24} />
-                  </Box>
-                  <Box>
-                    <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
-                      کارتابل و مکاتبات
-                    </Typography>
-                    <Typography variant="caption" sx={{ color: p.textSecondary }}>
-                      مشاهده کارهای ارجاع‌شده و نامه‌ها
-                    </Typography>
-                  </Box>
-                </Stack>
-
-                <Button
-                  component={Link}
-                  to={buildTenantHref(basePath, '/workspace')}
-                  variant="contained"
-                  fullWidth
-                  startIcon={<Iconify icon="ph:envelope" width={18} />}
-                  sx={{ ...precisionPrimaryButtonSx(p), minHeight: 46 }}
-                >
-                  باز کردن کارتابل
-                </Button>
-              </Card>
             </Stack>
           )}
         </Box>
@@ -1503,8 +1151,8 @@ export function SiteExpertPanelMobileView() {
                         transform: active ? 'scale(1.12)' : 'scale(1)',
                       }}
                     >
-                      {idx === 3 ? (
-                        <Badge badgeContent={toPersianNumber(unsentCount)} invisible={unsentCount === 0} color="warning">
+                      {(idx === 2 || idx === 3) && item.count > 0 ? (
+                        <Badge badgeContent={toPersianNumber(item.count)} color="warning">
                           <Iconify icon={item.icon} width={22} />
                         </Badge>
                       ) : (

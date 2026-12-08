@@ -103,7 +103,7 @@ export function SamplingRosterPage() {
             >
               <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
                 <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
-                  کد نمونه: <bdi dir="ltr">{sample.sampleCode || '—'}</bdi>
+                  کد نمونه: <bdi dir="ltr">{toPersianNumber(sample.sampleCode || '—')}</bdi>
                 </Typography>
                 <PrecisionStatusPill
                   label={sample.isOfflineUnsent ? 'در صف آفلاین' : 'ثبت‌شده'}
@@ -122,7 +122,7 @@ export function SamplingRosterPage() {
                 />
                 {sample.plateNumber && (
                   <PrecisionStatusPill
-                    label={`پلاک: ${sample.plateNumber}`}
+                    label={`پلاک: ${toPersianNumber(sample.plateNumber)}`}
                     tone="brand"
                     isDark={isDark}
                     dense

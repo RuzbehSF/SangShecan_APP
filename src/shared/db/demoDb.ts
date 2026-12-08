@@ -1,4 +1,6 @@
 import type {
+  DispatchedTruckSummary,
+  MixDesignPaperSpec,
   PrePourChecklist,
   SampleBreakTest,
   SiteAssignment,
@@ -99,11 +101,18 @@ export interface CreateLocalOrderInput {
   destinationTitle?: string;
   destinationAddress?: string;
   concreteGrade?: string;
+  concreteType?: string;
+  targetStrengthMpa?: number;
+  maxAggregateSizeMm?: number;
   slumpMm?: number;
   volumeM3?: number;
   pumpType?: string;
   assignedDate?: string;
+  productionStartTime?: string;
   scheduledTime?: string;
+  mixDesignCode?: string;
+  mixDesignPaper?: MixDesignPaperSpec | null;
+  dispatchedTrucks?: DispatchedTruckSummary[];
   notes?: string;
 }
 
@@ -156,11 +165,18 @@ export const demoDb = {
         destinationTitle: input.destinationTitle?.trim() || null,
         destinationAddress: input.destinationAddress?.trim() || null,
         concreteGrade: input.concreteGrade?.trim() || null,
+        concreteType: input.concreteType?.trim() || 'ORDINARY',
+        targetStrengthMpa: input.targetStrengthMpa ?? null,
+        maxAggregateSizeMm: input.maxAggregateSizeMm ?? null,
         slumpMm: input.slumpMm ?? null,
         volumeM3: input.volumeM3 ?? null,
         pumpType: input.pumpType || 'GROUND',
+        productionStartTime: input.productionStartTime?.trim() || null,
+        pourStartTime: input.scheduledTime?.trim() || null,
+        mixDesignCode: input.mixDesignCode?.trim() || null,
+        mixDesignPaper: input.mixDesignPaper ?? null,
       },
-      dispatchedTrucks: [],
+      dispatchedTrucks: input.dispatchedTrucks ?? [],
       stats: {
         truckChecksCount: 0,
         samplesCount: 0,
@@ -301,9 +317,30 @@ export const demoDb = {
       id: `brk-${Date.now()}`,
       testedAt: breakTest.testedAt || new Date().toISOString(),
     };
+    const nextBreakTests = [...(sample.breakTests ?? []), entry];
+    const plannedAges = sample.plannedAgeDays ?? [3, 7, 28];
+    const allPlannedDone = plannedAges.every((age) =>
+      nextBreakTests.some((bt) => bt.ageDays === age),
+    );
     const updated: SiteSample = {
       ...sample,
-      breakTests: [...(sample.breakTests ?? []), entry],
+      custodyStatus: allPlannedDone || entry.ageDays >= 28 ? 'TESTED' : sample.custodyStatus ?? 'RECEIVED_AT_LAB',
+      breakTests: nextBreakTests,
+    };
+    await putRecord(db, STORES.SAMPLES, updated);
+    return updated;
+  },
+
+  async markSampleCollected(sampleId: string, collectedAt?: string): Promise<SiteSample> {
+    const db = await openDb();
+    const sample = await getRecord<SiteSample>(db, STORES.SAMPLES, sampleId);
+    if (!sample) {
+      throw new Error('نمونه یافت نشد');
+    }
+    const updated: SiteSample = {
+      ...sample,
+      custodyStatus: 'RECEIVED_AT_LAB',
+      collectedAt: collectedAt || new Date().toISOString(),
     };
     await putRecord(db, STORES.SAMPLES, updated);
     return updated;

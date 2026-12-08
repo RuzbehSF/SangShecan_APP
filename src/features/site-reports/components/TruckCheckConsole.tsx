@@ -17,18 +17,22 @@ import { Iconify } from '@/components/ui/iconify';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
-import { toPersianNumber } from '@/lib/utils/persian-utils';
+import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import { DispatchedTruckSummary, TruckCheck } from '../types';
+import { DispatchedTruckSummary, SiteOrderSummary, TruckCheck } from '../types';
 import { WatermarkCameraModal } from './WatermarkCameraModal';
 
 interface Props {
   orderId: string;
   assignmentId?: string;
   targetSlumpMm?: number | null;
+  orderSummary?: SiteOrderSummary | null;
+  suggestedSampleGroups?: number;
+  suggestedMoldCount?: number;
   dispatchedTrucks?: DispatchedTruckSummary[];
   onSaved: (check: TruckCheck) => void | Promise<void>;
+  onContinueToSampling?: (plateNumber: string) => void;
   recentChecks?: TruckCheck[];
 }
 
@@ -36,8 +40,12 @@ export function TruckCheckConsole({
   orderId,
   assignmentId,
   targetSlumpMm,
+  orderSummary,
+  suggestedSampleGroups = 1,
+  suggestedMoldCount = 9,
   dispatchedTrucks = [],
   onSaved,
+  onContinueToSampling,
   recentChecks = [],
 }: Props) {
   const { isDark } = useTenantPageTheme();
@@ -46,6 +54,10 @@ export function TruckCheckConsole({
   const [initialSlumpMm, setInitialSlumpMm] = useState<number>(targetSlumpMm ?? 100);
   const [finalSlumpMm, setFinalSlumpMm] = useState<number>(targetSlumpMm ?? 120);
   const [temperatureC, setTemperatureC] = useState<number>(24);
+  const [ambientTempC, setAmbientTempC] = useState<number>(26);
+  const [confirmedSampleGroups, setConfirmedSampleGroups] = useState<number>(suggestedSampleGroups);
+  const [confirmedMoldCount, setConfirmedMoldCount] = useState<number>(suggestedMoldCount);
+  const [lastSavedPlate, setLastSavedPlate] = useState<string | null>(null);
   const [additiveCode, setAdditiveCode] = useState('');
   const [additiveAmountLiters, setAdditiveAmountLiters] = useState<string>('');
   const [additiveLocation, setAdditiveLocation] = useState<'TRUCK_DRUM' | 'PUMP_HOPPER'>('TRUCK_DRUM');
@@ -87,6 +99,10 @@ export function TruckCheckConsole({
         plateNumber: plateNumber.trim(),
         slumpMm: Number(finalSlumpMm),
         temperatureC: Number(temperatureC),
+        ambientTempC: Number(ambientTempC),
+        concreteType: orderSummary?.concreteGrade || orderSummary?.concreteType || null,
+        confirmedSampleGroups: Number(confirmedSampleGroups) || suggestedSampleGroups,
+        confirmedMoldCount: Number(confirmedMoldCount) || suggestedMoldCount,
         additiveCode: additiveCode.trim() || null,
         additiveAmountLiters: additiveAmountLiters ? Number(additiveAmountLiters) : null,
         waterAddedLiters: Number(waterAddedLiters) || 0,
@@ -113,6 +129,7 @@ export function TruckCheckConsole({
       };
 
       await onSaved(payload);
+      setLastSavedPlate(payload.plateNumber);
 
       setPlateNumber('');
       setInitialSlumpMm(targetSlumpMm ?? 100);
@@ -151,16 +168,11 @@ export function TruckCheckConsole({
         }}
       >
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-            <Box>
-              <Typography variant="h6" fontWeight={800} sx={{ color: p.textPrimary }}>
-                کنترل تراک‌میکسر و تحویل به پمپ
-              </Typography>
-              <Typography variant="caption" sx={{ color: p.textSecondary }}>
-                ثبت اسلامپ ورودی و نهایی، تنظیم در وان پمپ/دیگ، آب غیرمجاز و خطای عوامل
-              </Typography>
-            </Box>
-            <PrecisionStatusPill label="تراک ورودی" tone="brand" isDark={isDark} />
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+            <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
+              کنترل تراک و بتن‌ریزی
+            </Typography>
+            <PrecisionStatusPill label="ثبت میدانی" tone="brand" isDark={isDark} dense />
           </Stack>
 
           {formError && (
@@ -200,7 +212,7 @@ export function TruckCheckConsole({
                         onClick={() => setPlateNumber(truck.plateNumber)}
                         sx={{ ...precisionBrandChipButtonSx(p, selected), px: 1.25, py: 0.5, fontSize: 12 }}
                       >
-                        {`${truck.plateNumber}${truck.partIndex ? ` (پارت ${toPersianNumber(truck.partIndex)})` : ''}${truck.driverName ? ` · ${truck.driverName}` : ''}`}
+                        {`${toPersianNumber(truck.plateNumber)}${truck.partIndex ? ` (پارت ${toPersianNumber(truck.partIndex)})` : ''}${truck.driverName ? ` · ${truck.driverName}` : ''}`}
                       </ButtonBase>
                     );
                   })}
@@ -213,20 +225,67 @@ export function TruckCheckConsole({
                 label="شماره پلاک یا کد تراک‌میکسر"
                 required
                 fullWidth
-                value={plateNumber}
-                onChange={(e) => setPlateNumber(e.target.value)}
+                value={toPersianNumber(plateNumber)}
+                onChange={(e) => setPlateNumber(toPersianNumber(e.target.value))}
                 placeholder="مثال: ۱۲ ع ۳۴۵ ایران ۶۷"
                 slotProps={{ input: { style: { fontSize: 18, fontWeight: 700, minHeight: 54 } } }}
               />
               <TextField
-                label="دمای بتن (°C)"
-                type="number"
+                label="نوع / رده بتن سفارش"
+                fullWidth
+                value={toPersianNumber(`${orderSummary?.concreteGrade || '—'}${orderSummary?.concreteType ? ` · ${orderSummary.concreteType}` : ''}`)}
+                slotProps={{ input: { readOnly: true, style: { minHeight: 54, fontWeight: 700 } } }}
+              />
+            </Stack>
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="دمای هوای کارگاه (°C)"
                 required
                 fullWidth
-                value={temperatureC}
-                onChange={(e) => setTemperatureC(Number(e.target.value))}
+                value={toPersianNumber(ambientTempC)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: true, allowNegative: true });
+                  setAmbientTempC(clean === '' || clean === '-' ? 0 : Number(clean));
+                }}
+                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { fontSize: 18, fontWeight: 800, minHeight: 54 } } }}
+              />
+              <TextField
+                label="دمای بتن (°C)"
+                required
+                fullWidth
+                value={toPersianNumber(temperatureC)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: true, allowNegative: true });
+                  setTemperatureC(clean === '' || clean === '-' ? 0 : Number(clean));
+                }}
                 helperText="بازهٔ بهینه: ۱۰ تا ۳۲ درجه"
-                slotProps={{ input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
+                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { fontSize: 18, fontWeight: 800, minHeight: 54 } } }}
+              />
+            </Stack>
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField
+                label="تعداد سری نمونه پیشنهادی"
+                fullWidth
+                value={toPersianNumber(confirmedSampleGroups)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
+                  setConfirmedSampleGroups(Math.max(1, Number(clean || 1)));
+                }}
+                helperText={`پیشنهاد سیستم: ${toPersianNumber(suggestedSampleGroups)} سری`}
+                slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { style: { fontWeight: 800, minHeight: 50 } } }}
+              />
+              <TextField
+                label="کل تعداد قالب‌های این بتن‌ریزی"
+                fullWidth
+                value={toPersianNumber(confirmedMoldCount)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
+                  setConfirmedMoldCount(Math.max(1, Number(clean || 1)));
+                }}
+                helperText={`پیشنهاد سیستم: ${toPersianNumber(suggestedMoldCount)} قالب`}
+                slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { style: { fontWeight: 800, minHeight: 50 } } }}
               />
             </Stack>
 
@@ -234,20 +293,24 @@ export function TruckCheckConsole({
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 label="اسلامپ اولیهٔ ورودی (mm)"
-                type="number"
                 required
                 fullWidth
-                value={initialSlumpMm}
-                onChange={(e) => setInitialSlumpMm(Number(e.target.value))}
-                slotProps={{ input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
+                value={toPersianNumber(initialSlumpMm)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
+                  setInitialSlumpMm(Number(clean || 0));
+                }}
+                slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
               />
               <TextField
                 label="اسلامپ نهایی تحویلی به پمپ (mm)"
-                type="number"
                 required
                 fullWidth
-                value={finalSlumpMm}
-                onChange={(e) => setFinalSlumpMm(Number(e.target.value))}
+                value={toPersianNumber(finalSlumpMm)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
+                  setFinalSlumpMm(Number(clean || 0));
+                }}
                 helperText={
                   targetSlumpMm != null
                     ? `اسلامپ هدف سفارش: ${toPersianNumber(targetSlumpMm)}mm | بازهٔ مجاز: ۶۰ الی ۱۸۰ میلی‌متر`
@@ -488,6 +551,18 @@ export function TruckCheckConsole({
             >
               {saving ? 'در حال ثبت...' : isRejected ? 'ثبت مردودی تراک' : 'ثبت کنترل تراک و تأیید تخلیه'}
             </Button>
+
+            {lastSavedPlate && onContinueToSampling && (
+              <Button
+                variant="outlined"
+                fullWidth
+                onClick={() => onContinueToSampling(lastSavedPlate)}
+                startIcon={<Iconify icon="ph:cube-fill" width={18} />}
+                sx={{ minHeight: 46, borderRadius: '999px', fontWeight: 800 }}
+              >
+                ادامه به نمونه‌گیری برای تراک {lastSavedPlate} ←
+              </Button>
+            )}
           </Stack>
         </CardContent>
       </Card>
@@ -523,7 +598,7 @@ export function TruckCheckConsole({
                   <Box>
                     <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
                       <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
-                        {tc.plateNumber}
+                        {toPersianNumber(tc.plateNumber)}
                       </Typography>
                       {tc.isOfflineUnsent && (
                         <PrecisionStatusPill label="ارسال نشده (آفلاین)" tone="warning" isDark={isDark} />

@@ -94,11 +94,65 @@ function ThemedApp() {
                 },
               },
             },
-            MuiDialog: {
+            MuiBackdrop: {
               styleOverrides: {
+                root: {
+                  backgroundColor: isDark ? 'rgba(6, 9, 15, 0.72)' : 'rgba(15, 23, 42, 0.45)',
+                  backdropFilter: 'blur(6px)',
+                  WebkitBackdropFilter: 'blur(6px)',
+                },
+              },
+            },
+            MuiDialog: {
+              defaultProps: {
+                transitionDuration: { enter: 200, exit: 150 },
+              },
+              styleOverrides: {
+                container: {
+                  '@media (max-width: 600px)': {
+                    alignItems: 'flex-end',
+                  },
+                },
                 paper: {
                   borderRadius: 20,
                   margin: 16,
+                  backgroundImage: 'none',
+                  border: `1px solid ${p.border}`,
+                  boxShadow: p.popoverShadow,
+                  '@media (max-width: 600px)': {
+                    margin: 0,
+                    width: '100%',
+                    maxWidth: '100%',
+                    maxHeight: '88dvh',
+                    borderRadius: '22px 22px 0 0',
+                    borderBottom: 'none',
+                  },
+                },
+              },
+            },
+            MuiDialogTitle: {
+              styleOverrides: {
+                root: {
+                  padding: '14px 18px',
+                  fontSize: '1rem',
+                  fontWeight: 800,
+                },
+              },
+            },
+            MuiDialogContent: {
+              styleOverrides: {
+                root: {
+                  padding: '12px 18px',
+                },
+              },
+            },
+            MuiDialogActions: {
+              styleOverrides: {
+                root: {
+                  padding: '12px 18px',
+                  '@media (max-width: 600px)': {
+                    paddingBottom: 'calc(14px + env(safe-area-inset-bottom, 0px))',
+                  },
                 },
               },
             },

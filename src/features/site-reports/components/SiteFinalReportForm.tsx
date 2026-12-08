@@ -14,7 +14,7 @@ import { Iconify } from '@/components/ui/iconify';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
-import { toPersianNumber } from '@/lib/utils/persian-utils';
+import { sanitizePersianNumericInput, toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionPrimaryButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { SiteReport } from '../types';
@@ -129,21 +129,22 @@ export function SiteFinalReportForm({
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 label="کل حجم بتن تحویل‌شده (متر مکعب)"
-                type="number"
                 required
                 fullWidth
-                value={deliveredVolumeM3}
-                onChange={(e) => setDeliveredVolumeM3(e.target.value)}
+                value={toPersianNumber(deliveredVolumeM3)}
+                onChange={(e) => setDeliveredVolumeM3(sanitizePersianNumericInput(e.target.value))}
                 placeholder="مثال: ۳۲"
-                slotProps={{ input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
+                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
               />
               <TextField
                 label="تعداد قالب‌های خالی عودت‌شده به کارخانه"
-                type="number"
                 fullWidth
-                value={emptyCylindersCount}
-                onChange={(e) => setEmptyCylindersCount(Number(e.target.value))}
-                slotProps={{ input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
+                value={toPersianNumber(emptyCylindersCount)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
+                  setEmptyCylindersCount(Number(clean || 0));
+                }}
+                slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
               />
             </Stack>
 
@@ -151,19 +152,18 @@ export function SiteFinalReportForm({
               <TextField
                 label="نوع افزودنی مصرف‌شده در کارگاه (اختیاری)"
                 fullWidth
-                value={additiveCode}
+                value={toPersianNumber(additiveCode)}
                 onChange={(e) => setAdditiveCode(e.target.value)}
-                placeholder="مثال: فوق‌روان‌کننده SP4"
+                placeholder="مثال: فوق‌روان‌کننده SP۴"
                 slotProps={{ input: { style: { minHeight: 54 } } }}
               />
               <TextField
                 label="کل مقدار افزودنی مصرفی (لیتر)"
-                type="number"
                 fullWidth
-                value={additiveAmount}
-                onChange={(e) => setAdditiveAmount(e.target.value)}
-                placeholder="0"
-                slotProps={{ input: { style: { minHeight: 54 } } }}
+                value={toPersianNumber(additiveAmount)}
+                onChange={(e) => setAdditiveAmount(sanitizePersianNumericInput(e.target.value))}
+                placeholder="۰"
+                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { minHeight: 54 } } }}
               />
             </Stack>
 

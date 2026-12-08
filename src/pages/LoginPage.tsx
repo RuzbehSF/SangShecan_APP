@@ -81,23 +81,14 @@ export function LoginPage() {
           <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
             <Stack direction="row" spacing={1.25} alignItems="center">
               <Box
-                sx={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: '12px',
-                  bgcolor: p.tones.brand.bg,
-                  color: p.tones.brand.fg,
-                  border: `1px solid ${p.tones.brand.border}`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Iconify icon="ph:hard-hat-fill" width={24} />
-              </Box>
+                component="img"
+                src={isDark ? '/ORBIT LOGO/orbit-symbol-dark.svg' : '/ORBIT LOGO/orbit-symbol-light.svg'}
+                alt="ORBIT LAB"
+                sx={{ width: 38, height: 38, flexShrink: 0, display: 'block' }}
+              />
               <Box>
                 <Typography variant="h6" fontWeight={900} sx={{ color: p.textPrimary }}>
-                  سنگ‌شکن | آزمایشگاه محل پروژه
+                  <bdi dir="ltr">ORBIT LAB</bdi>
                 </Typography>
                 <Typography variant="caption" sx={{ color: p.textSecondary }}>
                   اپلیکیشن همراه کارشناسان کنترل کیفیت کارگاه

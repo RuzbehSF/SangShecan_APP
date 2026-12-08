@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -65,26 +66,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
       >
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-          <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0 }}>
+          <Stack direction="row" alignItems="center" spacing={1.25} sx={{ minWidth: 0 }}>
             <Box
-              sx={{
-                width: 32,
-                height: 32,
-                borderRadius: '8px',
-                bgcolor: p.tones.brand.bg,
-                color: p.tones.brand.fg,
-                border: `1px solid ${p.tones.brand.border}`,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Iconify icon="ph:hard-hat-fill" width={18} />
-            </Box>
+              component="img"
+              src={isDark ? '/ORBIT LOGO/orbit-symbol-dark.svg' : '/ORBIT LOGO/orbit-symbol-light.svg'}
+              alt="ORBIT LAB"
+              sx={{ width: 28, height: 28, flexShrink: 0, display: 'block' }}
+            />
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="subtitle2" fontWeight={800} noWrap sx={{ color: p.textPrimary }}>
-                سنگ‌شکن
+              <Typography variant="subtitle2" fontWeight={900} noWrap sx={{ color: p.textPrimary, letterSpacing: '0.02em' }}>
+                <bdi dir="ltr">ORBIT LAB</bdi>
               </Typography>
               <Typography variant="caption" noWrap sx={{ color: p.textSecondary, display: 'block', lineHeight: 1.1 }}>
                 {userName}
@@ -93,6 +84,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Stack>
 
           <Stack direction="row" alignItems="center" spacing={0.5}>
+            <Tooltip title="کارتابل و مکاتبات">
+              <IconButton
+                component={Link}
+                to="/workspace"
+                size="small"
+                aria-label="کارتابل و مکاتبات"
+              >
+                <Iconify icon="ph:bell-fill" width={19} />
+              </IconButton>
+            </Tooltip>
+
             <Tooltip title="تنظیمات سرور">
               <IconButton
                 size="small"
@@ -134,10 +136,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Box id="app-bottom-nav-slot" sx={{ flexShrink: 0, zIndex: 1200 }} />
 
       <Dialog open={settingsOpen} onClose={() => setSettingsOpen(false)} fullWidth maxWidth="xs" dir="rtl">
-        <DialogTitle sx={{ fontWeight: 800 }}>تنظیمات اتصال به سرور</DialogTitle>
+        <Box sx={{ display: { xs: 'flex', sm: 'none' }, justifyContent: 'center', pt: 1 }}>
+          <Box sx={{ width: 36, height: 4, borderRadius: 99, bgcolor: p.borderStrong }} />
+        </Box>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>تنظیمات اتصال به سرور</span>
+          <IconButton size="small" onClick={() => setSettingsOpen(false)} aria-label="بستن">
+            <Iconify icon="ph:x" width={18} />
+          </IconButton>
+        </DialogTitle>
         <DialogContent>
           <TextField
             autoFocus
+            size="small"
             margin="dense"
             label="آدرس سرور مرکزی (API)"
             placeholder="https://orbit.example.com"
@@ -147,7 +158,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             inputProps={{ dir: 'ltr' }}
           />
         </DialogContent>
-        <DialogActions sx={{ justifyContent: 'space-between', px: 3, pb: 2 }}>
+        <DialogActions sx={{ justifyContent: 'space-between' }}>
           <Button
             color="error"
             size="small"
@@ -160,12 +171,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             پاک‌سازی دیتابیس محلی
           </Button>
-          <Box>
+          <Stack direction="row" spacing={1}>
             <Button onClick={() => setSettingsOpen(false)}>انصراف</Button>
             <Button variant="contained" onClick={handleSaveServerUrl}>
               ذخیره
             </Button>
-          </Box>
+          </Stack>
         </DialogActions>
       </Dialog>
     </Box>

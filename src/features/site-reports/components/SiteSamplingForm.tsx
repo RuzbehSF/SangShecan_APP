@@ -16,12 +16,13 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
 import { Iconify } from '@/components/ui/iconify';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
-import { toPersianNumber } from '@/lib/utils/persian-utils';
+import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { DispatchedTruckSummary, SampleBreakTest, SiteSample } from '../types';
@@ -30,6 +31,9 @@ import { WatermarkCameraModal } from './WatermarkCameraModal';
 interface Props {
   orderId: string;
   assignmentId?: string;
+  initialPlateNumber?: string;
+  suggestedMoldCount?: number;
+  concreteGrade?: string | null;
   dispatchedTrucks?: DispatchedTruckSummary[];
   onSaved: (sample: SiteSample) => void | Promise<void>;
   onRecordBreakTest?: (
@@ -42,6 +46,9 @@ interface Props {
 export function SiteSamplingForm({
   orderId,
   assignmentId,
+  initialPlateNumber = '',
+  suggestedMoldCount = 9,
+  concreteGrade,
   dispatchedTrucks = [],
   onSaved,
   onRecordBreakTest,
@@ -50,8 +57,9 @@ export function SiteSamplingForm({
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
   const [sampleCode, setSampleCode] = useState(`SMP-${Math.floor(1000 + Math.random() * 9000)}`);
-  const [plateNumber, setPlateNumber] = useState('');
-  const [cubeCount, setCubeCount] = useState<number>(3);
+  const [plateNumber, setPlateNumber] = useState(initialPlateNumber);
+  const [specimenShape, setSpecimenShape] = useState<'CUBE' | 'CYLINDER'>('CUBE');
+  const [cubeCount, setCubeCount] = useState<number>(suggestedMoldCount > 0 ? Math.min(suggestedMoldCount, 9) : 9);
   const [ambientTempC, setAmbientTempC] = useState<number>(26);
   const [weatherCondition, setWeatherCondition] = useState('آفتابی و معتدل');
   const [locationName, setLocationName] = useState('');
@@ -101,6 +109,10 @@ export function SiteSamplingForm({
         sampleCode: sampleCode.trim(),
         plateNumber: plateNumber.trim(),
         cubeCount: Number(cubeCount),
+        specimenShape,
+        dimensionsMm: specimenShape === 'CYLINDER' ? '150x300' : '150x150x150',
+        plannedAgeDays: [3, 7, 28],
+        custodyStatus: 'AT_SITE',
         ambientTempC: Number(ambientTempC),
         weatherCondition: weatherCondition.trim() || null,
         locationName: locationName.trim() || null,
@@ -151,16 +163,11 @@ export function SiteSamplingForm({
         }}
       >
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-            <Box>
-              <Typography variant="h6" fontWeight={800} sx={{ color: p.textPrimary }}>
-                نمونه‌گیری کارگاهی بتن (قالب‌گیری)
-              </Typography>
-              <Typography variant="caption" sx={{ color: p.textSecondary }}>
-                ثبت نمونه همراه شرایط نگهداری استاندارد و صدور خودکار تسک‌های آزمایشگاه
-              </Typography>
-            </Box>
-            <PrecisionStatusPill label="آزمایشگاه" tone="live" isDark={isDark} />
+          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+            <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
+              نمونه‌گیری کارگاه
+            </Typography>
+            <PrecisionStatusPill label="تحویل به آزمایشگاه" tone="live" isDark={isDark} dense />
           </Stack>
 
           {formError && (
@@ -172,12 +179,69 @@ export function SiteSamplingForm({
           {submittedCode && (
             <Box sx={{ mb: 2 }}>
               <TenantInfoAlert severity="success">
-                نمونه {submittedCode} ثبت شد و وظایف باز کردن قالب (۱۶ ساعت) و شکست ۷ و ۲۸ روزه برای آزمایشگاه ایجاد گردید.
+                نمونه {submittedCode} ثبت شد ({specimenShape === 'CYLINDER' ? 'استوانه‌ای ۱۵×۳۰' : 'مکعبی ۱۵×۱۵'}) و برای جمع‌آوری فردا و آزمایش‌های ۳، ۷ و ۲۸ روزه در تب «آزمایشگاه و شکست» زمان‌بندی شد.
               </TenantInfoAlert>
             </Box>
           )}
 
           <Stack spacing={2.5}>
+            {/* انتخاب نوع قالب: مکعبی (پیش‌فرض) یا استوانه‌ای */}
+            <Box>
+              <Typography variant="caption" sx={{ display: 'block', mb: 0.75, fontWeight: 800, color: p.textSecondary }}>
+                نوع قالب نمونه‌گیری {concreteGrade ? `(رده ${toPersianNumber(concreteGrade)})` : ''}:
+              </Typography>
+              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
+                {(
+                  [
+                    {
+                      value: 'CUBE' as const,
+                      title: 'قالب مکعبی',
+                      sub: '۱۵×۱۵×۱۵ cm · پیش‌فرض استاندارد',
+                      icon: 'ph:cube-fill',
+                    },
+                    {
+                      value: 'CYLINDER' as const,
+                      title: 'قالب استوانه‌ای',
+                      sub: '۱۵×۳۰ cm · آزمایش خاص',
+                      icon: 'ph:test-tube-fill',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = specimenShape === opt.value;
+                  return (
+                    <ButtonBase
+                      key={opt.value}
+                      onClick={() => setSpecimenShape(opt.value)}
+                      sx={{
+                        p: 1.25,
+                        borderRadius: '14px',
+                        border: `1.5px solid ${active ? p.tones.brand.fg : p.border}`,
+                        bgcolor: active ? p.tones.brand.bg : p.surfaceSubtle,
+                        textAlign: 'start',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'flex-start',
+                        gap: 1,
+                      }}
+                    >
+                      <Iconify
+                        icon={opt.icon}
+                        width={22}
+                        sx={{ color: active ? p.tones.brand.fg : p.textSecondary, flexShrink: 0 }}
+                      />
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={800} sx={{ color: p.textPrimary }}>
+                          {opt.title}
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: p.textSecondary, display: 'block', fontSize: 10.5 }}>
+                          {opt.sub}
+                        </Typography>
+                      </Box>
+                    </ButtonBase>
+                  );
+                })}
+              </Box>
+            </Box>
             {dispatchedTrucks.length > 0 && (
               <Box>
                 <Typography variant="caption" sx={{ display: 'block', mb: 0.75, fontWeight: 700, color: p.textSecondary }}>
@@ -192,7 +256,7 @@ export function SiteSamplingForm({
                         onClick={() => setPlateNumber(truck.plateNumber)}
                         sx={{ ...precisionBrandChipButtonSx(p, selected), px: 1.25, py: 0.5, fontSize: 12 }}
                       >
-                        {`${truck.plateNumber}${truck.partIndex ? ` (پارت ${toPersianNumber(truck.partIndex)})` : ''}`}
+                        {`${toPersianNumber(truck.plateNumber)}${truck.partIndex ? ` (پارت ${toPersianNumber(truck.partIndex)})` : ''}`}
                       </ButtonBase>
                     );
                   })}
@@ -205,16 +269,16 @@ export function SiteSamplingForm({
                 label="کد یکتای نمونه"
                 required
                 fullWidth
-                value={sampleCode}
-                onChange={(e) => setSampleCode(e.target.value)}
+                value={toPersianNumber(sampleCode)}
+                onChange={(e) => setSampleCode(toEnglishNumber(e.target.value))}
                 slotProps={{ input: { style: { fontSize: 18, fontWeight: 800, minHeight: 54 } } }}
               />
               <TextField
                 label="شماره پلاک یا کد تراک‌میکسر"
                 required
                 fullWidth
-                value={plateNumber}
-                onChange={(e) => setPlateNumber(e.target.value)}
+                value={toPersianNumber(plateNumber)}
+                onChange={(e) => setPlateNumber(toPersianNumber(e.target.value))}
                 placeholder="مثال: ۱۲ ع ۳۴۵ ایران ۶۷"
                 slotProps={{ input: { style: { fontSize: 18, fontWeight: 700, minHeight: 54 } } }}
               />
@@ -223,24 +287,28 @@ export function SiteSamplingForm({
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
               <TextField
                 label="تعداد قالب‌های تهیه‌شده"
-                type="number"
                 required
                 fullWidth
-                value={cubeCount}
-                onChange={(e) => setCubeCount(e.target.value === '' ? 0 : Number(e.target.value))}
-                helperText="حداقل ۳ قالب (برای شکست‌های ۷ و ۲۸ روزه)"
+                value={toPersianNumber(cubeCount)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
+                  setCubeCount(clean === '' ? 0 : Number(clean));
+                }}
+                helperText="حداقل ۳ قالب (برای شکست‌های ۳، ۷ و ۲۸ روزه)"
                 slotProps={{
-                  htmlInput: { min: 1, max: 12 },
+                  htmlInput: { inputMode: 'numeric' },
                   input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } },
                 }}
               />
               <TextField
                 label="دمای هوای محیط (°C)"
-                type="number"
                 fullWidth
-                value={ambientTempC}
-                onChange={(e) => setAmbientTempC(Number(e.target.value))}
-                slotProps={{ input: { style: { minHeight: 54 } } }}
+                value={toPersianNumber(ambientTempC)}
+                onChange={(e) => {
+                  const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: true, allowNegative: true });
+                  setAmbientTempC(Number(clean || 0));
+                }}
+                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { minHeight: 54 } } }}
               />
             </Stack>
 
@@ -433,7 +501,7 @@ export function SiteSamplingForm({
                     <Box>
                       <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
                         <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
-                          {s.sampleCode}
+                          {toPersianNumber(s.sampleCode)}
                         </Typography>
                         {s.isOfflineUnsent && (
                           <PrecisionStatusPill label="ارسال نشده (آفلاین)" tone="warning" isDark={isDark} />
@@ -446,7 +514,7 @@ export function SiteSamplingForm({
                         )}
                       </Stack>
                       <Typography variant="caption" color="text.secondary">
-                        تراک: {s.plateNumber} | {toPersianNumber(s.cubeCount)} قالب | مکان: {s.locationName || '-'}
+                        تراک: {toPersianNumber(s.plateNumber)} | {toPersianNumber(s.cubeCount)} قالب | مکان: {s.locationName || '-'}
                       </Typography>
                     </Box>
                     <Typography variant="caption" color="text.secondary">
@@ -496,12 +564,19 @@ export function SiteSamplingForm({
       )}
 
       <Dialog open={Boolean(breakTarget)} onClose={() => setBreakTarget(null)} fullWidth maxWidth="xs" dir="rtl" scroll="paper">
-        <DialogTitle sx={{ fontWeight: 800 }}>
-          ثبت نتیجه شکست نمونه {breakTarget?.sampleCode}
+        <Box sx={{ display: { xs: 'flex', sm: 'none' }, justifyContent: 'center', pt: 1 }}>
+          <Box sx={{ width: 36, height: 4, borderRadius: 99, bgcolor: p.borderStrong }} />
+        </Box>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>ثبت نتیجه شکست {toPersianNumber(breakTarget?.sampleCode || '')}</span>
+          <IconButton size="small" onClick={() => setBreakTarget(null)} aria-label="بستن">
+            <Iconify icon="ph:x" width={18} />
+          </IconButton>
         </DialogTitle>
-        <DialogContent>
-          <Stack spacing={1.75} sx={{ mt: 1 }}>
+        <DialogContent dividers sx={{ borderColor: p.border }}>
+          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
             <TextField
+              size="small"
               select
               label="سن نمونه (روز)"
               value={breakAgeDays}
@@ -515,26 +590,27 @@ export function SiteSamplingForm({
               ))}
             </TextField>
             <TextField
+              size="small"
               label="مقاومت فشاری (MPa) *"
-              type="number"
-              value={breakStrengthMpa}
-              onChange={(e) => setBreakStrengthMpa(e.target.value)}
+              value={toPersianNumber(breakStrengthMpa)}
+              onChange={(e) => setBreakStrengthMpa(sanitizePersianNumericInput(e.target.value))}
               fullWidth
-              inputProps={{ dir: 'ltr', step: '0.1', min: 0 }}
+              inputProps={{ inputMode: 'decimal' }}
             />
             <TextField
+              size="small"
               label="نیروی گسیختگی (kN)"
-              type="number"
-              value={breakLoadKn}
-              onChange={(e) => setBreakLoadKn(e.target.value)}
+              value={toPersianNumber(breakLoadKn)}
+              onChange={(e) => setBreakLoadKn(sanitizePersianNumericInput(e.target.value))}
               fullWidth
-              inputProps={{ dir: 'ltr', step: '0.1', min: 0 }}
+              inputProps={{ inputMode: 'decimal' }}
             />
             <FormControlLabel
               control={<Switch checked={breakPassed} onChange={(e) => setBreakPassed(e.target.checked)} color="success" />}
               label="نتیجه مطابق رده مقاومتی طرح (قبول)"
             />
             <TextField
+              size="small"
               label="توضیحات آزمایش شکست"
               value={breakNotes}
               onChange={(e) => setBreakNotes(e.target.value)}
@@ -544,7 +620,7 @@ export function SiteSamplingForm({
             />
           </Stack>
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
+        <DialogActions sx={{ gap: 1 }}>
           <Button onClick={() => setBreakTarget(null)} disabled={savingBreak}>
             انصراف
           </Button>
@@ -568,7 +644,7 @@ export function SiteSamplingForm({
               }
             }}
           >
-            ثبت نتیجه شکست
+            {savingBreak ? 'در حال ثبت...' : 'ثبت نتیجه شکست'}
           </Button>
         </DialogActions>
       </Dialog>

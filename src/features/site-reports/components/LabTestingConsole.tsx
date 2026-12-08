@@ -1,0 +1,646 @@
+import React, { useMemo, useState } from 'react';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import ButtonBase from '@mui/material/ButtonBase';
+import Card from '@mui/material/Card';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
+import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { toast } from 'sonner';
+
+import { Iconify } from '@/components/ui/iconify';
+import { displayDate } from '@/features/orders/utils/display';
+import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
+import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
+import {
+  getPrecisionPalette,
+  precisionBrandChipButtonSx,
+  precisionPrimaryButtonSx,
+  precisionSecondaryButtonSx,
+} from '@/shared/theme/precision-ui';
+import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
+import type { SampleBreakTest, SiteAssignment, SiteSample } from '../types';
+import {
+  computeBreakSchedule,
+  computeStrengthMpaFromLoad,
+  isSampleAwaitingPickup,
+  parseTargetStrengthMpa,
+} from '../utils/qcCalculations';
+
+interface SpecimenRowDraft {
+  weightKg: string;
+  loadKn: string;
+  strengthMpa: string;
+}
+
+interface Props {
+  samples: SiteSample[];
+  assignments: SiteAssignment[];
+  onMarkCollected: (sampleId: string) => Promise<void>;
+  onRecordBreakTest: (
+    sampleId: string,
+    breakTest: Omit<SampleBreakTest, 'id' | 'testedAt'>,
+  ) => Promise<void>;
+  onRefresh: () => void;
+}
+
+type LabSubTab = 'pickup' | 'breaks' | 'archive';
+
+export function LabTestingConsole({
+  samples,
+  assignments,
+  onMarkCollected,
+  onRecordBreakTest,
+  onRefresh,
+}: Props) {
+  const { isDark } = useTenantPageTheme();
+  const p = getPrecisionPalette(isDark);
+  const [subTab, setSubTab] = useState<LabSubTab>('pickup');
+  const [collectingId, setCollectingId] = useState<string | null>(null);
+
+  // Break dialog state
+  const [breakSample, setBreakSample] = useState<SiteSample | null>(null);
+  const [breakAgeDays, setBreakAgeDays] = useState<number>(3);
+  const [operatorName, setOperatorName] = useState('اپراتور آزمایشگاه');
+  const [machineCode, setMachineCode] = useState('JACK-01');
+  const [specimens, setSpecimens] = useState<SpecimenRowDraft[]>([
+    { weightKg: '', loadKn: '', strengthMpa: '' },
+    { weightKg: '', loadKn: '', strengthMpa: '' },
+    { weightKg: '', loadKn: '', strengthMpa: '' },
+  ]);
+  const [notes, setNotes] = useState('');
+  const [savingBreak, setSavingBreak] = useState(false);
+
+  const assignmentByOrderId = useMemo(() => {
+    const map = new Map<string, SiteAssignment>();
+    assignments.forEach((a) => {
+      if (!map.has(a.orderId)) map.set(a.orderId, a);
+    });
+    return map;
+  }, [assignments]);
+
+  const awaitingPickup = useMemo(
+    () => samples.filter((s) => isSampleAwaitingPickup(s)),
+    [samples],
+  );
+
+  const dueCount = useMemo(() => {
+    let count = 0;
+    samples.forEach((s) => {
+      const schedule = computeBreakSchedule(s.sampledAt, s.breakTests, s.plannedAgeDays ?? [3, 7, 28]);
+      count += schedule.filter((item) => item.status === 'DUE_TODAY' || item.status === 'OVERDUE').length;
+    });
+    return count;
+  }, [samples]);
+
+  const openBreakDialog = (sample: SiteSample, ageDays: number) => {
+    setBreakSample(sample);
+    setBreakAgeDays(ageDays);
+    setSpecimens([
+      { weightKg: '', loadKn: '', strengthMpa: '' },
+      { weightKg: '', loadKn: '', strengthMpa: '' },
+      { weightKg: '', loadKn: '', strengthMpa: '' },
+    ]);
+    setNotes('');
+  };
+
+  const activeShape: 'CUBE' | 'CYLINDER' =
+    breakSample?.specimenShape === 'CYLINDER' ? 'CYLINDER' : 'CUBE';
+
+  const activeTargetMpa = useMemo(() => {
+    if (!breakSample) return null;
+    const as = assignmentByOrderId.get(breakSample.orderId);
+    return parseTargetStrengthMpa(
+      as?.orderSummary?.concreteGrade ?? as?.order?.concreteGrade,
+      as?.orderSummary?.targetStrengthMpa,
+    );
+  }, [breakSample, assignmentByOrderId]);
+
+  const parsedStrengths = useMemo(
+    () =>
+      specimens
+        .map((sp) => Number(sp.strengthMpa))
+        .filter((v) => Number.isFinite(v) && v > 0),
+    [specimens],
+  );
+
+  const meanStrengthMpa = useMemo(() => {
+    if (parsedStrengths.length === 0) return 0;
+    const sum = parsedStrengths.reduce((a, b) => a + b, 0);
+    return Number((sum / parsedStrengths.length).toFixed(2));
+  }, [parsedStrengths]);
+
+  const handleLoadChange = (idx: number, loadVal: string) => {
+    const loadNum = Number(loadVal);
+    const autoMpa = loadNum > 0 ? String(computeStrengthMpaFromLoad(loadNum, activeShape)) : '';
+    setSpecimens((prev) =>
+      prev.map((row, i) =>
+        i === idx ? { ...row, loadKn: loadVal, strengthMpa: autoMpa || row.strengthMpa } : row,
+      ),
+    );
+  };
+
+  const handleSaveBreak = async () => {
+    if (!breakSample?.id) return;
+    if (parsedStrengths.length === 0) {
+      toast.error('حداقل مقاومت فشاری یک آزمونه را وارد کنید');
+      return;
+    }
+
+    const validLoads = specimens
+      .map((sp) => Number(sp.loadKn))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    const meanLoad =
+      validLoads.length > 0
+        ? Number((validLoads.reduce((a, b) => a + b, 0) / validLoads.length).toFixed(2))
+        : null;
+
+    const passed =
+      activeTargetMpa != null
+        ? breakAgeDays >= 28
+          ? meanStrengthMpa >= activeTargetMpa
+          : meanStrengthMpa >= activeTargetMpa * (breakAgeDays === 3 ? 0.4 : 0.65)
+        : true;
+
+    setSavingBreak(true);
+    try {
+      await onRecordBreakTest(breakSample.id, {
+        ageDays: breakAgeDays,
+        breakingLoadKn: meanLoad,
+        compressiveStrengthMpa: meanStrengthMpa,
+        passed,
+        operatorName: operatorName.trim() || null,
+        machineCode: machineCode.trim() || null,
+        specimens: specimens
+          .map((sp, i) => ({
+            index: i + 1,
+            weightKg: Number(sp.weightKg) > 0 ? Number(sp.weightKg) : null,
+            loadKn: Number(sp.loadKn) > 0 ? Number(sp.loadKn) : null,
+            strengthMpa: Number(sp.strengthMpa) || 0,
+          }))
+          .filter((sp) => sp.strengthMpa > 0),
+        notes: notes.trim() || null,
+      });
+      toast.success(`نتیجه آزمایش ${toPersianNumber(breakAgeDays)} روزه ثبت شد`);
+      setBreakSample(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'خطا در ثبت نتیجه آزمایش');
+    } finally {
+      setSavingBreak(false);
+    }
+  };
+
+  return (
+    <Stack spacing={2}>
+      {/* Sub-navigation Strip */}
+      <Card
+        sx={{
+          p: 1.5,
+          borderRadius: '16px',
+          bgcolor: p.surface,
+          border: `1px solid ${p.border}`,
+          boxShadow: p.cardShadow,
+        }}
+      >
+        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.25 }}>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Iconify icon="ph:flask-fill" width={20} sx={{ color: p.tones.brand.fg }} />
+            <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
+              آزمایشگاه کارخانه و شکست نمونه‌ها
+            </Typography>
+          </Stack>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={onRefresh}
+            startIcon={<Iconify icon="ph:arrows-clockwise" width={15} />}
+            sx={precisionSecondaryButtonSx(p)}
+          >
+            به‌روزرسانی
+          </Button>
+        </Stack>
+
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
+          {[
+            {
+              key: 'pickup' as const,
+              label: `تحویل از پروژه (${toPersianNumber(awaitingPickup.length)})`,
+            },
+            {
+              key: 'breaks' as const,
+              label: `شکست ۳/۷/۲۸ روزه${dueCount > 0 ? ` (${toPersianNumber(dueCount)})` : ''}`,
+            },
+            {
+              key: 'archive' as const,
+              label: `روند رشد (${toPersianNumber(samples.length)})`,
+            },
+          ].map((tab) => (
+            <ButtonBase
+              key={tab.key}
+              onClick={() => setSubTab(tab.key)}
+              sx={{
+                ...precisionBrandChipButtonSx(p, subTab === tab.key),
+                minHeight: 38,
+                fontSize: 12,
+                px: 1,
+                textAlign: 'center',
+              }}
+            >
+              {tab.label}
+            </ButtonBase>
+          ))}
+        </Box>
+      </Card>
+
+      {/* Sub-tab 1: Next-day pickup from project site */}
+      {subTab === 'pickup' && (
+        awaitingPickup.length === 0 ? (
+          <Card sx={{ p: 3, textAlign: 'center', borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}` }}>
+            <Typography variant="body2" sx={{ color: p.textSecondary }}>
+              همه نمونه‌ها به آزمایشگاه تحویل داده شده‌اند یا هنوز نمونه‌ای در محل پروژه ثبت نشده است.
+            </Typography>
+          </Card>
+        ) : (
+          <Stack spacing={1.25}>
+            {awaitingPickup.map((smp) => {
+              const as = assignmentByOrderId.get(smp.orderId);
+              const sampleId = smp.id || smp.clientId || smp.sampleCode;
+              const isBusy = collectingId === sampleId;
+              return (
+                <Card
+                  key={sampleId}
+                  sx={{
+                    p: 1.75,
+                    borderRadius: '14px',
+                    bgcolor: p.surface,
+                    border: `1px solid ${p.tones.warning.border}`,
+                    boxShadow: p.cardShadow,
+                  }}
+                >
+                  <Stack spacing={1.25}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.75}>
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <PrecisionStatusPill label={toPersianNumber(smp.sampleCode)} tone="brand" isDark={isDark} hideDot dense />
+                        <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
+                          {as?.orderSummary?.customerName || smp.orderSummary?.customerName || `سفارش ${toPersianNumber(smp.orderId)}`}
+                        </Typography>
+                      </Stack>
+                      <PrecisionStatusPill label="مانده در پروژه (تحویل فردا)" tone="warning" isDark={isDark} dense />
+                    </Stack>
+
+                    <Typography variant="caption" sx={{ color: p.textSecondary }}>
+                      {`پلاک: ${toPersianNumber(smp.plateNumber)} · ${smp.specimenShape === 'CYLINDER' ? 'استوانه‌ای' : 'مکعبی'} (${toPersianNumber(smp.cubeCount)} قالب) · تاریخ قالب‌گیری: ${displayDate(smp.sampledAt)}`}
+                    </Typography>
+
+                    <Button
+                      variant="contained"
+                      fullWidth
+                      disabled={isBusy || !smp.id}
+                      onClick={async () => {
+                        if (!smp.id) return;
+                        setCollectingId(smp.id);
+                        try {
+                          await onMarkCollected(smp.id);
+                          toast.success(`نمونه ${smp.sampleCode} وارد حوضچه آزمایشگاه شد`);
+                        } finally {
+                          setCollectingId(null);
+                        }
+                      }}
+                      startIcon={<Iconify icon="ph:check-circle-fill" width={18} />}
+                      sx={{ ...precisionPrimaryButtonSx(p), minHeight: 44 }}
+                    >
+                      {isBusy ? 'در حال ثبت...' : 'تحویل گرفته شد و وارد آزمایشگاه شد'}
+                    </Button>
+                  </Stack>
+                </Card>
+              );
+            })}
+          </Stack>
+        )
+      )}
+
+      {/* Sub-tab 2: 3, 7, 28 day Compression Breaks */}
+      {subTab === 'breaks' && (
+        samples.length === 0 ? (
+          <Card sx={{ p: 3, textAlign: 'center', borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}` }}>
+            <Typography variant="body2" sx={{ color: p.textSecondary }}>
+              هنوز نمونه‌ای برای آزمایش مقاومت فشاری ثبت نشده است.
+            </Typography>
+          </Card>
+        ) : (
+          <Stack spacing={1.25}>
+            {samples.map((smp) => {
+              const as = assignmentByOrderId.get(smp.orderId);
+              const schedule = computeBreakSchedule(smp.sampledAt, smp.breakTests, smp.plannedAgeDays ?? [3, 7, 28]);
+              const grade = as?.orderSummary?.concreteGrade || as?.order?.concreteGrade || '—';
+
+              return (
+                <Card
+                  key={smp.id || smp.sampleCode}
+                  sx={{
+                    p: 1.75,
+                    borderRadius: '14px',
+                    bgcolor: p.surface,
+                    border: `1px solid ${p.border}`,
+                    boxShadow: p.cardShadow,
+                  }}
+                >
+                  <Stack spacing={1.25}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.75}>
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <PrecisionStatusPill label={toPersianNumber(smp.sampleCode)} tone="brand" isDark={isDark} hideDot dense />
+                        <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
+                          {as?.orderSummary?.customerName || `سفارش ${toPersianNumber(smp.orderId)}`} ({toPersianNumber(grade)})
+                        </Typography>
+                      </Stack>
+                      <PrecisionStatusPill
+                        label={smp.specimenShape === 'CYLINDER' ? 'استوانه‌ای' : 'مکعبی'}
+                        tone="neutral"
+                        isDark={isDark}
+                        hideDot
+                        dense
+                      />
+                    </Stack>
+
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
+                      {schedule.map((item) => {
+                        const done = item.status === 'DONE';
+                        const overdue = item.status === 'OVERDUE' || item.status === 'DUE_TODAY';
+                        return (
+                          <ButtonBase
+                            key={item.ageDays}
+                            disabled={done || !smp.id}
+                            onClick={() => openBreakDialog(smp, item.ageDays)}
+                            sx={{
+                              p: 1,
+                              borderRadius: '12px',
+                              border: `1.5px solid ${
+                                done
+                                  ? p.tones.success.border
+                                  : overdue
+                                    ? p.tones.warning.border
+                                    : p.border
+                              }`,
+                              bgcolor: done
+                                ? p.tones.success.bg
+                                : overdue
+                                  ? p.tones.warning.bg
+                                  : p.surfaceSubtle,
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 0.25,
+                            }}
+                          >
+                            <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary }}>
+                              {toPersianNumber(item.ageDays)} روزه
+                            </Typography>
+                            {done && item.recordedTest ? (
+                              <Typography variant="body2" fontWeight={900} sx={{ color: p.tones.success.fg }}>
+                                {toPersianNumber(item.recordedTest.compressiveStrengthMpa)} MPa
+                              </Typography>
+                            ) : (
+                              <Typography
+                                variant="caption"
+                                sx={{
+                                  fontSize: 10.5,
+                                  fontWeight: 700,
+                                  color: overdue ? p.tones.warning.fg : p.textSecondary,
+                                }}
+                              >
+                                {item.status === 'DUE_TODAY'
+                                  ? 'نوبت امروز (ثبت)'
+                                  : item.status === 'OVERDUE'
+                                    ? `معوق (${toPersianNumber(Math.abs(item.daysUntilDue))} روز)`
+                                    : `${toPersianNumber(item.daysUntilDue)} روز مانده`}
+                              </Typography>
+                            )}
+                          </ButtonBase>
+                        );
+                      })}
+                    </Box>
+                  </Stack>
+                </Card>
+              );
+            })}
+          </Stack>
+        )
+      )}
+
+      {/* Sub-tab 3: Archive & Strength Growth */}
+      {subTab === 'archive' && (
+        <Card sx={{ p: 2, borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}`, boxShadow: p.cardShadow }}>
+          {samples.length === 0 ? (
+            <Typography variant="body2" textAlign="center" sx={{ color: p.textSecondary, py: 2 }}>
+              سابقه‌ای برای نمایش وجود ندارد.
+            </Typography>
+          ) : (
+            <Stack spacing={1}>
+              {samples.map((smp) => {
+                const d3 = smp.breakTests?.find((b) => b.ageDays === 3)?.compressiveStrengthMpa;
+                const d7 = smp.breakTests?.find((b) => b.ageDays === 7)?.compressiveStrengthMpa;
+                const d28 = smp.breakTests?.find((b) => b.ageDays === 28)?.compressiveStrengthMpa;
+                return (
+                  <Box
+                    key={smp.id || smp.sampleCode}
+                    sx={{
+                      p: 1.25,
+                      borderRadius: '12px',
+                      border: `1px solid ${p.border}`,
+                      bgcolor: p.surfaceSubtle,
+                      display: 'grid',
+                      gridTemplateColumns: '1.2fr repeat(3, 1fr)',
+                      alignItems: 'center',
+                      gap: 1,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography variant="body2" fontWeight={800} noWrap sx={{ color: p.textPrimary }}>
+                        {toPersianNumber(smp.sampleCode)}
+                      </Typography>
+                      <Typography variant="caption" noWrap sx={{ color: p.textMuted, display: 'block' }}>
+                        {toPersianNumber(smp.plateNumber)}
+                      </Typography>
+                    </Box>
+                    {[
+                      { label: '۳ روزه', val: d3 },
+                      { label: '۷ روزه', val: d7 },
+                      { label: '۲۸ روزه', val: d28 },
+                    ].map((col) => (
+                      <Box key={col.label} sx={{ textAlign: 'center' }}>
+                        <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10, display: 'block' }}>
+                          {col.label}
+                        </Typography>
+                        <Typography variant="body2" fontWeight={800} sx={{ color: col.val ? p.tones.brand.fg : p.textMuted }}>
+                          {col.val ? `${toPersianNumber(col.val)}` : '—'}
+                        </Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                );
+              })}
+            </Stack>
+          )}
+        </Card>
+      )}
+
+      {/* Multi-Specimen Strength Break Dialog */}
+      <Dialog open={Boolean(breakSample)} onClose={() => setBreakSample(null)} fullWidth maxWidth="sm" dir="rtl" scroll="paper">
+        <Box sx={{ display: { xs: 'flex', sm: 'none' }, justifyContent: 'center', pt: 1 }}>
+          <Box sx={{ width: 36, height: 4, borderRadius: 99, bgcolor: p.borderStrong }} />
+        </Box>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>ثبت شکست {toPersianNumber(breakAgeDays)} روزه — {toPersianNumber(breakSample?.sampleCode || '')}</span>
+          <IconButton size="small" onClick={() => setBreakSample(null)} aria-label="بستن">
+            <Iconify icon="ph:x" width={18} />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ borderColor: p.border }}>
+          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+            <Stack direction="row" spacing={1}>
+              <TextField
+                size="small"
+                label="اپراتور آزمایشگاه"
+                value={operatorName}
+                onChange={(e) => setOperatorName(e.target.value)}
+                fullWidth
+              />
+              <TextField
+                size="small"
+                label="کد دستگاه جک"
+                value={toPersianNumber(machineCode)}
+                onChange={(e) => setMachineCode(toEnglishNumber(e.target.value))}
+                fullWidth
+              />
+            </Stack>
+
+            <Typography variant="caption" fontWeight={700} sx={{ color: p.textSecondary }}>
+              آزمونه‌ها ({activeShape === 'CYLINDER' ? 'استوانه‌ای ۱۵×۳۰ cm' : 'مکعبی ۱۵×۱۵ cm'}) — با ورود نیرو (kN)، مقاومت خودکار محاسبه می‌شود:
+            </Typography>
+
+            <Stack spacing={0.85}>
+              {specimens.map((sp, idx) => (
+                <Stack key={idx} direction="row" spacing={0.75} alignItems="center">
+                  <Typography variant="caption" fontWeight={800} sx={{ width: 22 }}>
+                    #{toPersianNumber(idx + 1)}
+                  </Typography>
+                  <TextField
+                    size="small"
+                    label="وزن (kg)"
+                    value={toPersianNumber(sp.weightKg)}
+                    onChange={(e) =>
+                      setSpecimens((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, weightKg: sanitizePersianNumericInput(e.target.value) } : row,
+                        ),
+                      )
+                    }
+                    inputProps={{ inputMode: 'decimal' }}
+                    sx={{ flex: 1 }}
+                  />
+                  <TextField
+                    size="small"
+                    label="نیرو (kN)"
+                    value={toPersianNumber(sp.loadKn)}
+                    onChange={(e) => handleLoadChange(idx, sanitizePersianNumericInput(e.target.value))}
+                    inputProps={{ inputMode: 'decimal' }}
+                    sx={{ flex: 1 }}
+                  />
+                  <TextField
+                    size="small"
+                    label="مقاومت (MPa)"
+                    value={toPersianNumber(sp.strengthMpa)}
+                    onChange={(e) =>
+                      setSpecimens((prev) =>
+                        prev.map((row, i) =>
+                          i === idx ? { ...row, strengthMpa: sanitizePersianNumericInput(e.target.value) } : row,
+                        ),
+                      )
+                    }
+                    inputProps={{ inputMode: 'decimal' }}
+                    sx={{ flex: 1 }}
+                  />
+                  {specimens.length > 1 && (
+                    <IconButton
+                      size="small"
+                      color="error"
+                      onClick={() => setSpecimens((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Iconify icon="ph:minus" width={15} />
+                    </IconButton>
+                  )}
+                </Stack>
+              ))}
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => setSpecimens((prev) => [...prev, { weightKg: '', loadKn: '', strengthMpa: '' }])}
+                startIcon={<Iconify icon="ph:plus" width={15} />}
+                sx={{ ...precisionSecondaryButtonSx(p), alignSelf: 'flex-start', minHeight: 32 }}
+              >
+                افزودن آزمونه
+              </Button>
+            </Stack>
+
+            {/* Live Group Summary */}
+            <Box
+              sx={{
+                p: 1.25,
+                borderRadius: '12px',
+                bgcolor: p.tones.brand.bg,
+                border: `1px solid ${p.tones.brand.border}`,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <Box>
+                <Typography variant="caption" sx={{ color: p.textSecondary, display: 'block' }}>
+                  میانگین گروه ({toPersianNumber(parsedStrengths.length)} آزمونه)
+                </Typography>
+                <Typography variant="h6" fontWeight={900} sx={{ color: p.tones.brand.fg }}>
+                  {meanStrengthMpa > 0 ? `${toPersianNumber(meanStrengthMpa)} MPa` : '—'}
+                </Typography>
+              </Box>
+              {activeTargetMpa && (
+                <PrecisionStatusPill
+                  label={`هدف ۲۸ روزه: ${toPersianNumber(activeTargetMpa)} MPa`}
+                  tone="neutral"
+                  isDark={isDark}
+                  hideDot
+                />
+              )}
+            </Box>
+
+            <TextField
+              size="small"
+              label="توضیحات"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              fullWidth
+              multiline
+              rows={2}
+            />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ gap: 1 }}>
+          <Button onClick={() => setBreakSample(null)} disabled={savingBreak} sx={precisionSecondaryButtonSx(p)}>
+            انصراف
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleSaveBreak}
+            disabled={savingBreak}
+            sx={{ ...precisionPrimaryButtonSx(p), flex: 1, minHeight: 42 }}
+          >
+            {savingBreak ? 'در حال ثبت...' : 'ثبت نتیجه شکست'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Stack>
+  );
+}

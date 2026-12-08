@@ -96,3 +96,29 @@ textarea {
     animation: none;
   }
 }
+
+#orbit-print-root {
+  display: none;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  #orbit-print-root {
+    display: block !important;
+  }
+}

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SangShecan Site Lab",
+  "productName": "ORBIT LAB",
   "version": "1.0.0",
   "identifier": "ir.smartbeton.sangshecan.sitelab",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "سنگ‌شکن | کارشناس آزمایشگاه محل پروژه",
+        "title": "ORBIT LAB",
         "width": 430,
         "height": 860,
         "minWidth": 360,

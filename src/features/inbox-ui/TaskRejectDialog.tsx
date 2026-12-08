@@ -1,12 +1,15 @@
 'use client';
 
 import { useState } from 'react';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import IconButton from '@mui/material/IconButton';
 import TextField from '@mui/material/TextField';
+import { Iconify } from '@/components/ui/iconify';
 
 import { useOptionalTenantTheme } from '@/features/tenant-panel/hooks/use-tenant-page-theme';
 import {
@@ -48,24 +51,17 @@ export function TaskRejectDialog({ task, busy, onClose, onConfirm }: Props) {
       onClose={handleClose}
       maxWidth="xs"
       fullWidth
-      slotProps={{
-        paper: {
-          elevation: 0,
-          sx: {
-            borderRadius: '12px',
-            bgcolor: p.surfaceRaised,
-            color: p.textPrimary,
-            border: `1px solid ${p.border}`,
-            backgroundImage: 'none',
-            boxShadow: p.popoverShadow,
-          },
-        },
-        backdrop: {
-          sx: { bgcolor: p.overlay },
-        },
-      }}
+      dir="rtl"
     >
-      <DialogTitle sx={{ fontWeight: 800, color: p.textPrimary, bgcolor: p.surface }}>علت رد کار</DialogTitle>
+      <Box sx={{ display: { xs: 'flex', sm: 'none' }, justifyContent: 'center', pt: 1 }}>
+        <Box sx={{ width: 36, height: 4, borderRadius: 99, bgcolor: p.borderStrong }} />
+      </Box>
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: p.textPrimary }}>
+        <span>علت رد کار</span>
+        <IconButton size="small" onClick={handleClose} aria-label="بستن">
+          <Iconify icon="ph:x" width={18} />
+        </IconButton>
+      </DialogTitle>
       <DialogContent dividers sx={{ borderColor: p.border }}>
         <TextField
           autoFocus
