@@ -489,66 +489,72 @@ export function SiteExpertPanelMobileView() {
         pb: { xs: 2.5, md: 4 },
       }}
     >
-      {/* Compact Action Header */}
-      <Stack
-        direction="row"
-        alignItems="center"
-        justifyContent="space-between"
-        spacing={1}
-        sx={{ pb: 1, mb: 1.25, borderBottom: `1px solid ${p.border}` }}
-      >
-        <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-          <Typography variant="h6" fontWeight={800} component="h1" sx={{ color: p.textPrimary }}>
-            ORBIT LAB — کارشناس کارگاه
-          </Typography>
-        </Box>
-
+      {/* Primary Action Strip (shown cleanly on Orders tab, or when offline queue has unsent items) */}
+      {(activeTab === 0 || unsentCount > 0) && (
         <Stack
           direction="row"
-          spacing={1}
           alignItems="center"
-          sx={{ width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}
+          justifyContent="space-between"
+          spacing={1}
+          sx={{ mb: 1.25 }}
         >
-          <Button
-            size="small"
-            variant="contained"
-            onClick={() => setCreateOrderOpen(true)}
-            startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
-            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.75, flex: { xs: 1, sm: 'none' } }}
-          >
-            ثبت سفارش جدید
-          </Button>
+          <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+            <Typography variant="h6" fontWeight={800} component="h1" sx={{ color: p.textPrimary }}>
+              سفارش‌ها و اعزام
+            </Typography>
+          </Box>
 
-          {unsentCount > 0 && (
-            <Button
-              size="small"
-              variant="contained"
-              disabled={syncing || !isOnline}
-              onClick={handleSync}
-              startIcon={
-                syncing ? (
-                  <CircularProgress size={14} color="inherit" />
-                ) : (
-                  <Iconify icon="ph:cloud-arrow-up" width={16} />
-                )
-              }
-              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.5 }}
-            >
-              ارسال ({toPersianNumber(unsentCount)})
-            </Button>
-          )}
-
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={loadAssignments}
-            startIcon={<Iconify icon="ph:arrows-clockwise" width={16} />}
-            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 38, px: 1.5 }}
+          <Stack
+            direction="row"
+            spacing={0.85}
+            alignItems="center"
+            sx={{ width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}
           >
-            به‌روزرسانی
-          </Button>
+            {activeTab === 0 && (
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => setCreateOrderOpen(true)}
+                startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
+                sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.75, flex: { xs: 1, sm: 'none' } }}
+              >
+                ثبت سفارش جدید
+              </Button>
+            )}
+
+            {unsentCount > 0 && (
+              <Button
+                size="small"
+                variant="contained"
+                disabled={syncing || !isOnline}
+                onClick={handleSync}
+                startIcon={
+                  syncing ? (
+                    <CircularProgress size={14} color="inherit" />
+                  ) : (
+                    <Iconify icon="ph:cloud-arrow-up" width={16} />
+                  )
+                }
+                sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.5 }}
+              >
+                ارسال ({toPersianNumber(unsentCount)})
+              </Button>
+            )}
+
+            {activeTab === 0 && (
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={loadAssignments}
+                startIcon={<Iconify icon="ph:arrows-clockwise" width={16} />}
+                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 38, px: 1.4 }}
+              >
+                به‌روزرسانی
+              </Button>
+            )}
+          </Stack>
         </Stack>
-      </Stack>
+      )}
 
       {/* Offline / Pending Queue Warning Banner (only shown when connected to server and offline/queued) */}
       {!localMode && (!isOnline || unsentCount > 0) && (
@@ -620,47 +626,70 @@ export function SiteExpertPanelMobileView() {
         ))}
       </Box>
 
-      {/* Desktop Segmented Navigation Bar */}
+      {/* Desktop Segmented Navigation Bar (Flat Inverted Contrast + Sliding Cobalt Pill) */}
       <Box
         role="tablist"
         aria-label="بخش‌های پنل کارشناس کارگاه"
         sx={{
-          display: { xs: 'none', md: 'grid' },
-          gridTemplateColumns: 'repeat(4, 1fr)',
-          gap: 0.75,
-          p: 0.6,
-          mb: 2.5,
-          borderRadius: '10px',
-          border: `1px solid ${p.border}`,
-          bgcolor: p.surfaceSubtle,
+          display: { xs: 'none', md: 'block' },
+          p: '6px',
+          mb: 2.25,
+          borderRadius: '18px',
+          bgcolor: p.inverseBg,
+          border: `1px solid ${isDark ? 'rgba(17, 19, 21, 0.12)' : 'rgba(255, 255, 255, 0.10)'}`,
+          boxShadow: 'none',
         }}
       >
-        {navItems.map((item, idx) => {
-          const active = activeTab === idx;
-          return (
-            <ButtonBase
-              key={item.label}
-              role="tab"
-              aria-selected={active}
-              onClick={() => switchTab(idx)}
-              sx={{
-                ...precisionBrandChipButtonSx(p, active),
-                minHeight: 40,
-                gap: 0.75,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {item.count > 0 && (idx === 2 || idx === 3) ? (
-                <Badge badgeContent={toPersianNumber(item.count)} color="warning">
+        <Box sx={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+          {/* Flat sliding ORBIT Cobalt indicator pill */}
+          <Box
+            aria-hidden="true"
+            style={{ insetInlineStart: `${activeTab * 25}%` }}
+            sx={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              width: '25%',
+              borderRadius: '12px',
+              bgcolor: '#3B5BDB',
+              boxShadow: 'none',
+              transition: 'inset-inline-start 260ms cubic-bezier(0.34, 1.3, 0.64, 1)',
+              pointerEvents: 'none',
+            }}
+          />
+          {navItems.map((item, idx) => {
+            const active = activeTab === idx;
+            return (
+              <ButtonBase
+                key={item.label}
+                role="tab"
+                aria-selected={active}
+                onClick={() => switchTab(idx)}
+                sx={{
+                  position: 'relative',
+                  zIndex: 1,
+                  minHeight: 42,
+                  borderRadius: '12px',
+                  gap: 0.75,
+                  whiteSpace: 'nowrap',
+                  fontWeight: active ? 900 : 600,
+                  fontSize: 13,
+                  color: active ? '#FFFFFF' : isDark ? '#525866' : 'rgba(243, 244, 246, 0.65)',
+                  transition: 'color 200ms ease',
+                }}
+              >
+                {item.count > 0 && (idx === 2 || idx === 3) ? (
+                  <Badge badgeContent={toPersianNumber(item.count)} color="warning">
+                    <Iconify icon={item.icon} width={18} />
+                  </Badge>
+                ) : (
                   <Iconify icon={item.icon} width={18} />
-                </Badge>
-              ) : (
-                <Iconify icon={item.icon} width={18} />
-              )}
-              <span>{item.label}</span>
-            </ButtonBase>
-          );
-        })}
+                )}
+                <span>{item.label}</span>
+              </ButtonBase>
+            );
+          })}
+        </Box>
       </Box>
 
       {/* Slim Selected Assignment Context Bar for Site Ops & Reports Tabs */}
@@ -767,21 +796,22 @@ export function SiteExpertPanelMobileView() {
               {assignments.length === 0 ? (
                 <Card
                   sx={{
-                    p: { xs: 3, sm: 5 },
+                    p: { xs: 3, sm: 4 },
                     textAlign: 'center',
-                    borderRadius: '24px',
+                    borderRadius: '16px',
                     border: '1px dashed',
-                    borderColor: 'divider',
+                    borderColor: p.border,
+                    bgcolor: p.surface,
                     boxShadow: 'none',
                   }}
                 >
                   <Box
                     sx={{
-                      width: 68,
-                      height: 68,
-                      borderRadius: '50%',
+                      width: 60,
+                      height: 60,
+                      borderRadius: '16px',
                       mx: 'auto',
-                      mb: 2,
+                      mb: 1.5,
                       bgcolor: p.tones.brand.bg,
                       color: p.tones.brand.fg,
                       display: 'flex',
@@ -789,52 +819,24 @@ export function SiteExpertPanelMobileView() {
                       justifyContent: 'center',
                     }}
                   >
-                    <Iconify icon="ph:calendar-dots-fill" width={36} />
+                    <Iconify icon="ph:calendar-dots-fill" width={30} />
                   </Box>
                   <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5, color: p.textPrimary }}>
                     سفارشی ثبت نشده است
                   </Typography>
-                  <Typography variant="body2" sx={{ maxWidth: 360, mx: 'auto', mb: 2, color: p.textSecondary }}>
-                    یک سفارش جدید ثبت کنید تا عملیات بتن‌ریزی و نمونه‌گیری را شروع کنید.
+                  <Typography variant="body2" sx={{ maxWidth: 340, mx: 'auto', mb: 2, color: p.textSecondary }}>
+                    از دکمه «ثبت سفارش جدید» در بالا برای شروع استفاده کنید.
                   </Typography>
-                  <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
-                    <Button
-                      variant="contained"
-                      onClick={() => setCreateOrderOpen(true)}
-                      startIcon={<Iconify icon="ph:plus-circle-fill" width={18} />}
-                      sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 2.5 }}
-                    >
-                      ثبت سفارش جدید
-                    </Button>
-                    {range !== 'all' && (
-                      <Button
-                        variant="outlined"
-                        onClick={() => setRange('all')}
-                        startIcon={<Iconify icon="ph:clock-counter-clockwise-fill" width={18} />}
-                        sx={{ minHeight: 42, px: 2.5, borderRadius: '999px', fontWeight: 700 }}
-                      >
-                        مشاهده همه سوابق
-                      </Button>
-                    )}
-                    <Button
-                      variant="outlined"
-                      onClick={loadAssignments}
-                      startIcon={<Iconify icon="ph:arrows-clockwise" width={18} />}
-                      sx={{ minHeight: 42, px: 2.5, borderRadius: '999px', fontWeight: 700 }}
-                    >
-                      به‌روزرسانی فهرست
-                    </Button>
-                    <Button
-                      component={Link}
-                      to={buildTenantHref(basePath, '/laboratory/sampling-roster')}
-                      variant="outlined"
-                      color="inherit"
-                      startIcon={<Iconify icon="ph:test-tube-fill" width={18} />}
-                      sx={{ minHeight: 42, px: 2.5, borderRadius: '999px', fontWeight: 700 }}
-                    >
-                      نمونه‌برداری‌های من
-                    </Button>
-                  </Stack>
+                  <Button
+                    component={Link}
+                    to={buildTenantHref(basePath, '/laboratory/sampling-roster')}
+                    variant="outlined"
+                    color="inherit"
+                    startIcon={<Iconify icon="ph:test-tube-fill" width={17} />}
+                    sx={{ ...precisionSecondaryButtonSx(p), minHeight: 40, px: 2, borderRadius: '12px' }}
+                  >
+                    نمونه‌برداری‌های من
+                  </Button>
                 </Card>
               ) : (
                 <Box
@@ -996,7 +998,7 @@ export function SiteExpertPanelMobileView() {
                     سفارشی انتخاب نشده
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    ابتدا از بخش «مأموریت‌ها» یک سفارش انتخاب کنید.
+                    ابتدا از بخش «سفارش‌ها» یک سفارش انتخاب کنید.
                   </Typography>
                   <Button
                     variant="contained"
@@ -1073,7 +1075,7 @@ export function SiteExpertPanelMobileView() {
                     سفارشی انتخاب نشده
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    ابتدا از بخش «مأموریت‌ها» یک سفارش انتخاب کنید.
+                    ابتدا از بخش «سفارش‌ها» یک سفارش انتخاب کنید.
                   </Typography>
                   <Button
                     variant="contained"
@@ -1090,14 +1092,14 @@ export function SiteExpertPanelMobileView() {
         </Box>
       )}
 
-      {/* Pinned Mobile Bottom Navigation (rendered outside scroll container via portal) */}
+      {/* Pinned Mobile Floating Orbital Dock (Inverted Contrast: #111315 in Light, #F5F5F5 in Dark, Unified #3B5BDB Active Beam) */}
       {navSlotEl &&
         createPortal(
           <Box
             sx={{
               display: { xs: 'block', md: 'none' },
               px: 1.5,
-              pt: 0.75,
+              pt: 0.5,
               pb: 'calc(10px + env(safe-area-inset-bottom, 0px))',
               bgcolor: 'transparent',
             }}
@@ -1106,75 +1108,98 @@ export function SiteExpertPanelMobileView() {
               data-nav-card="true"
               elevation={0}
               sx={{
-                display: 'flex',
-                borderRadius: '22px',
-                border: `1px solid ${p.border}`,
-                bgcolor: isDark ? 'rgba(20, 23, 28, 0.92)' : 'rgba(255, 255, 255, 0.94)',
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)',
-                boxShadow: '0 8px 28px rgba(15, 23, 42, 0.12)',
-                p: 0.75,
-                gap: 0.5,
-                alignItems: 'center',
-                justifyContent: 'space-between',
+                borderRadius: '20px',
+                bgcolor: isDark ? '#F5F5F5' : '#111315',
+                border: `1px solid ${isDark ? 'rgba(17, 19, 21, 0.12)' : 'rgba(255, 255, 255, 0.10)'}`,
+                boxShadow: 'none',
+                p: '5px',
               }}
             >
-              {navItems.map((item, idx) => {
-                const active = activeTab === idx;
-                return (
-                  <ButtonBase
-                    key={item.mobileLabel}
-                    onClick={() => switchTab(idx)}
-                    sx={{
-                      flex: 1,
-                      minWidth: 0,
-                      py: 0.85,
-                      px: 0.5,
-                      borderRadius: '16px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 0.35,
-                      bgcolor: active ? p.tones.brand.bg : 'transparent',
-                      color: active ? p.tones.brand.fg : p.textSecondary,
-                      border: active ? `1px solid ${p.tones.brand.border}` : '1px solid transparent',
-                      transition: 'all 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
-                    }}
-                  >
-                    <Box
+              <Box
+                sx={{
+                  position: 'relative',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                  alignItems: 'center',
+                }}
+              >
+                {/* Flat sliding ORBIT Cobalt pill */}
+                <Box
+                  aria-hidden="true"
+                  style={{ insetInlineStart: `${activeTab * 25}%` }}
+                  sx={{
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    width: '25%',
+                    borderRadius: '15px',
+                    bgcolor: '#3B5BDB',
+                    boxShadow: 'none',
+                    transition: 'inset-inline-start 260ms cubic-bezier(0.34, 1.3, 0.64, 1)',
+                    pointerEvents: 'none',
+                  }}
+                />
+
+                {navItems.map((item, idx) => {
+                  const active = activeTab === idx;
+                  const inactiveColor = isDark ? '#525866' : 'rgba(243, 244, 246, 0.68)';
+                  return (
+                    <ButtonBase
+                      key={item.mobileLabel}
+                      onClick={() => switchTab(idx)}
                       sx={{
+                        position: 'relative',
+                        zIndex: 1,
+                        minWidth: 0,
+                        py: 0.9,
+                        px: 0.5,
+                        borderRadius: '19px',
                         display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        transition: 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
-                        transform: active ? 'scale(1.12)' : 'scale(1)',
+                        gap: 0.35,
+                        color: active ? '#FFFFFF' : inactiveColor,
+                        transition: 'color 200ms ease, transform 140ms ease',
+                        '&:active': {
+                          transform: 'scale(0.93)',
+                        },
                       }}
                     >
-                      {(idx === 2 || idx === 3) && item.count > 0 ? (
-                        <Badge badgeContent={toPersianNumber(item.count)} color="warning">
-                          <Iconify icon={item.icon} width={22} />
-                        </Badge>
-                      ) : (
-                        <Iconify icon={item.icon} width={22} />
-                      )}
-                    </Box>
-                    <Typography
-                      component="span"
-                      noWrap
-                      sx={{
-                        fontSize: 10.5,
-                        lineHeight: 1.1,
-                        fontWeight: active ? 900 : 600,
-                        color: 'inherit',
-                        maxWidth: '100%',
-                      }}
-                    >
-                      {item.mobileLabel}
-                    </Typography>
-                  </ButtonBase>
-                );
-              })}
+                      <Box
+                        sx={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          transition: 'transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+                          transform: active ? 'translateY(-1px) scale(1.1)' : 'scale(1)',
+                        }}
+                      >
+                        {(idx === 2 || idx === 3) && item.count > 0 ? (
+                          <Badge badgeContent={toPersianNumber(item.count)} color="warning">
+                            <Iconify icon={item.icon} width={21} />
+                          </Badge>
+                        ) : (
+                          <Iconify icon={item.icon} width={21} />
+                        )}
+                      </Box>
+                      <Typography
+                        component="span"
+                        noWrap
+                        sx={{
+                          fontSize: 10.5,
+                          lineHeight: 1.15,
+                          fontWeight: active ? 900 : 600,
+                          color: 'inherit',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        {item.mobileLabel}
+                      </Typography>
+                    </ButtonBase>
+                  );
+                })}
+              </Box>
             </Paper>
           </Box>,
           navSlotEl,

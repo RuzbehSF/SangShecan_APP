@@ -56,42 +56,141 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Box
         component="header"
         sx={{
+          position: 'relative',
           flexShrink: 0,
           zIndex: 1100,
-          bgcolor: p.surface,
+          bgcolor: isDark ? 'rgba(16, 16, 16, 0.90)' : 'rgba(255, 255, 255, 0.92)',
+          backdropFilter: 'blur(20px)',
+          WebkitBackdropFilter: 'blur(20px)',
           borderBottom: `1px solid ${p.border}`,
+          boxShadow: isDark
+            ? '0 6px 24px rgba(0, 0, 0, 0.42)'
+            : '0 4px 20px rgba(17, 19, 21, 0.05)',
           px: { xs: 1.5, sm: 2.5 },
-          pt: 'calc(8px + env(safe-area-inset-top, 0px))',
-          pb: 1,
+          pt: 'calc(11px + env(safe-area-inset-top, 0px))',
+          pb: 1.15,
+          '&::before': {
+            content: '""',
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: '2px',
+            background: isDark
+              ? 'linear-gradient(90deg, transparent 5%, #6C8CFF 35%, #99FFE4 50%, #6C8CFF 65%, transparent 95%)'
+              : 'linear-gradient(90deg, transparent 5%, #3B5BDB 35%, #6C8CFF 50%, #3B5BDB 65%, transparent 95%)',
+          },
         }}
       >
         <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
+          {/* Chamfered ORBIT Brand Identity */}
           <Stack direction="row" alignItems="center" spacing={1.25} sx={{ minWidth: 0 }}>
             <Box
-              component="img"
-              src={isDark ? '/ORBIT LOGO/orbit-symbol-dark.svg' : '/ORBIT LOGO/orbit-symbol-light.svg'}
-              alt="ORBIT LAB"
-              sx={{ width: 28, height: 28, flexShrink: 0, display: 'block' }}
-            />
+              sx={{
+                width: 40,
+                height: 40,
+                borderRadius: '13px',
+                borderTopLeftRadius: '5px',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                bgcolor: isDark ? '#181818' : p.surfaceSubtle,
+                border: `1.5px solid ${p.tones.brand.border}`,
+                boxShadow: isDark
+                  ? '0 2px 10px rgba(140, 168, 255, 0.10)'
+                  : '0 2px 10px rgba(59, 91, 219, 0.10)',
+              }}
+            >
+              <Box
+                component="img"
+                src={isDark ? '/ORBIT LOGO/orbit-symbol-dark.svg' : '/ORBIT LOGO/orbit-symbol-light.svg'}
+                alt="ORBIT LAB"
+                sx={{ width: 23, height: 23, display: 'block' }}
+              />
+            </Box>
+
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="subtitle2" fontWeight={900} noWrap sx={{ color: p.textPrimary, letterSpacing: '0.02em' }}>
-                <bdi dir="ltr">ORBIT LAB</bdi>
-              </Typography>
-              <Typography variant="caption" noWrap sx={{ color: p.textSecondary, display: 'block', lineHeight: 1.1 }}>
-                {userName}
-              </Typography>
+              <Stack direction="row" alignItems="center" spacing={0.65}>
+                <Typography
+                  variant="subtitle2"
+                  fontWeight={900}
+                  noWrap
+                  sx={{ color: p.textPrimary, fontSize: 15, letterSpacing: '0.04em', lineHeight: 1 }}
+                >
+                  <bdi dir="ltr">ORBIT</bdi>
+                </Typography>
+                <Box
+                  component="span"
+                  sx={{
+                    px: 0.7,
+                    py: 0.2,
+                    borderRadius: '6px',
+                    borderTopLeftRadius: '2px',
+                    bgcolor: p.brand.solid,
+                    color: p.brand.onSolid,
+                    fontSize: 9.5,
+                    fontWeight: 900,
+                    letterSpacing: '0.06em',
+                    lineHeight: 1.1,
+                  }}
+                >
+                  <bdi dir="ltr">LAB</bdi>
+                </Box>
+              </Stack>
+
+              <Stack direction="row" alignItems="center" spacing={0.6} sx={{ mt: 0.35 }}>
+                <Box
+                  sx={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    bgcolor: p.tones.success.dot,
+                    boxShadow: `0 0 0 2.5px ${p.tones.success.bg}`,
+                    flexShrink: 0,
+                  }}
+                />
+                <Typography
+                  variant="caption"
+                  noWrap
+                  sx={{ color: p.textSecondary, lineHeight: 1.1, fontSize: 11, fontWeight: 600 }}
+                >
+                  {userName}
+                </Typography>
+              </Stack>
             </Box>
           </Stack>
 
-          <Stack direction="row" alignItems="center" spacing={0.5}>
+          {/* Cohesive Segmented Control Capsule */}
+          <Stack
+            direction="row"
+            alignItems="center"
+            spacing={0.35}
+            sx={{
+              p: '3px',
+              borderRadius: '14px',
+              bgcolor: p.surfaceSubtle,
+              border: `1px solid ${p.border}`,
+              flexShrink: 0,
+            }}
+          >
             <Tooltip title="کارتابل و مکاتبات">
               <IconButton
                 component={Link}
                 to="/workspace"
                 size="small"
                 aria-label="کارتابل و مکاتبات"
+                sx={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: '10px',
+                  color: p.textPrimary,
+                  transition: 'transform 140ms ease, background-color 140ms ease',
+                  '&:hover': { bgcolor: p.surfaceHover },
+                  '&:active': { transform: 'scale(0.92)' },
+                }}
               >
-                <Iconify icon="ph:bell-fill" width={19} />
+                <Iconify icon="ph:bell-fill" width={17} />
               </IconButton>
             </Tooltip>
 
@@ -103,14 +202,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   setSettingsOpen(true);
                 }}
                 aria-label="تنظیمات سرور"
+                sx={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: '10px',
+                  color: p.textPrimary,
+                  transition: 'transform 140ms ease, background-color 140ms ease',
+                  '&:hover': { bgcolor: p.surfaceHover },
+                  '&:active': { transform: 'scale(0.92)' },
+                }}
               >
-                <Iconify icon="ph:gear" width={19} />
+                <Iconify icon="ph:gear" width={17} />
               </IconButton>
             </Tooltip>
 
             <Tooltip title={isDark ? 'تم روشن' : 'تم تاریک'}>
-              <IconButton size="small" onClick={toggleDarkMode} aria-label="تغییر تم">
-                <Iconify icon={isDark ? 'ph:sun-fill' : 'ph:moon-fill'} width={19} />
+              <IconButton
+                size="small"
+                onClick={toggleDarkMode}
+                aria-label="تغییر تم"
+                sx={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: '10px',
+                  bgcolor: p.tones.brand.bg,
+                  color: p.tones.brand.fg,
+                  border: `1px solid ${p.tones.brand.border}`,
+                  transition: 'transform 140ms ease, background-color 140ms ease',
+                  '&:active': { transform: 'scale(0.92)' },
+                }}
+              >
+                <Iconify icon={isDark ? 'ph:sun-fill' : 'ph:moon-fill'} width={17} />
               </IconButton>
             </Tooltip>
           </Stack>

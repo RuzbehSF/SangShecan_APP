@@ -79,7 +79,7 @@ export function WorkspacePage() {
             بازگشت
           </Button>
           <Typography variant="h6" fontWeight={800} sx={{ color: p.textPrimary }}>
-            کارتابل یکپارچه
+            کارتابل
           </Typography>
         </Stack>
 
