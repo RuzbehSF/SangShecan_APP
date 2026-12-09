@@ -35,8 +35,19 @@ import { displayDate } from '@/features/orders/utils/display';
 import { toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
 import { isLocalDemoMode } from '@/shared/api/client';
 import { notifyApiError } from '@/shared/api/parse-api-error';
-import { startOcrQueueAutoSync } from '@/features/document-ocr';
+import {
+  ALL_OCR_DOC_TYPES,
+  CategorySelectDialog,
+  DocumentOcrModal,
+  OCR_CATEGORY_BY_TYPE,
+  OcrQueueBanner,
+  startOcrQueueAutoSync,
+  type DocumentOcrApplyPayload,
+  type IncomingOcrPayload,
+  type OcrDocumentType,
+} from '@/features/document-ocr';
 import { siteReportsApi } from '../api/siteReportsApi';
+import { generateUuid } from '../validation/persianNumber';
 import { PrePourChecklist, SampleBreakTest, SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
 import { calculateSuggestedSampling, computeBreakSchedule, isSampleAwaitingPickup } from '../utils/qcCalculations';
 import { CreateLocalOrderDialog } from '../components/CreateLocalOrderDialog';
@@ -123,8 +134,44 @@ export function SiteExpertPanelMobileView() {
   const [samplingInitialPlate, setSamplingInitialPlate] = useState<string>('');
   const [savingChecklist, setSavingChecklist] = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
+  const [hubOcrOpen, setHubOcrOpen] = useState(false);
+  const [hubOcrDocType, setHubOcrDocType] = useState<OcrDocumentType>('ORDER_MIX_DESIGN');
+  const [hubOcrJobId, setHubOcrJobId] = useState<string | undefined>(undefined);
+  const [incomingOcr, setIncomingOcr] = useState<IncomingOcrPayload | null>(null);
   const [navSlotEl, setNavSlotEl] = useState<HTMLElement | null>(null);
   const localMode = isLocalDemoMode();
+
+  const consumeIncomingOcr = useCallback((token: string) => {
+    setIncomingOcr((prev) => (prev?.token === token ? null : prev));
+  }, []);
+
+  const handleHubOcrApply = (result: DocumentOcrApplyPayload) => {
+    const meta = OCR_CATEGORY_BY_TYPE[result.docType];
+    const payload: IncomingOcrPayload = {
+      token: generateUuid(),
+      docType: result.docType,
+      validated: result.validated,
+    };
+    setIncomingOcr(payload);
+
+    if (result.docType === 'ORDER_MIX_DESIGN' || result.docType === 'BATCH_TICKET_TRUCKS') {
+      setCreateOrderOpen(true);
+      switchTab(0);
+      return;
+    }
+
+    if (result.docType === 'DISPATCH_SCHEDULE' || result.docType === 'PROJECT_BREAK_LEDGER') {
+      setReportSection('ocr');
+      switchTab(3);
+      return;
+    }
+
+    if (meta.targetTabIndex === 1 && meta.targetSiteStep !== undefined) {
+      setSiteStep(meta.targetSiteStep);
+    }
+    switchTab(meta.targetTabIndex);
+  };
 
   useEffect(() => {
     setNavSlotEl(document.getElementById('app-bottom-nav-slot'));
@@ -533,72 +580,98 @@ export function SiteExpertPanelMobileView() {
         pb: { xs: 2.5, md: 4 },
       }}
     >
-      {/* Primary Action Strip (shown cleanly on Orders tab, or when offline queue has unsent items) */}
-      {(activeTab === 0 || unsentCount > 0) && (
+      {/* Primary Action Strip (Smart Scan accessible from every tab) */}
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        spacing={1}
+        sx={{ mb: 1.25 }}
+      >
+        <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
+          <Typography variant="h6" fontWeight={800} component="h1" sx={{ color: p.textPrimary }}>
+            سفارش‌ها و اعزام
+          </Typography>
+        </Box>
+
         <Stack
           direction="row"
+          spacing={0.85}
           alignItems="center"
-          justifyContent="space-between"
-          spacing={1}
-          sx={{ mb: 1.25 }}
+          flexWrap="wrap"
+          useFlexGap
+          sx={{ width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}
         >
-          <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
-            <Typography variant="h6" fontWeight={800} component="h1" sx={{ color: p.textPrimary }}>
-              سفارش‌ها و اعزام
-            </Typography>
-          </Box>
+          {activeTab === 0 && (
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => setCreateOrderOpen(true)}
+              startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
+              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.75, flex: { xs: 1, sm: 'none' } }}
+            >
+              ثبت سفارش جدید
+            </Button>
+          )}
 
-          <Stack
-            direction="row"
-            spacing={0.85}
-            alignItems="center"
-            sx={{ width: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}
+          <Button
+            size="small"
+            variant={activeTab === 0 ? 'outlined' : 'contained'}
+            onClick={() => setCategoryPickerOpen(true)}
+            startIcon={<Iconify icon="ph:camera-plus" width={17} />}
+            sx={{
+              ...(activeTab === 0 ? precisionSecondaryButtonSx(p) : precisionPrimaryButtonSx(p)),
+              minHeight: 38,
+              px: 1.5,
+              flex: activeTab === 0 ? 'none' : { xs: 1, sm: 'none' },
+            }}
           >
-            {activeTab === 0 && (
-              <Button
-                size="small"
-                variant="contained"
-                onClick={() => setCreateOrderOpen(true)}
-                startIcon={<Iconify icon="ph:plus-circle-fill" width={17} />}
-                sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.75, flex: { xs: 1, sm: 'none' } }}
-              >
-                ثبت سفارش جدید
-              </Button>
-            )}
+            اسکن هوشمند برگه
+          </Button>
 
-            {unsentCount > 0 && (
-              <Button
-                size="small"
-                variant="contained"
-                disabled={syncing || !isOnline}
-                onClick={handleSync}
-                startIcon={
-                  syncing ? (
-                    <CircularProgress size={14} color="inherit" />
-                  ) : (
-                    <Iconify icon="ph:cloud-arrow-up" width={16} />
-                  )
-                }
-                sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.5 }}
-              >
-                ارسال ({toPersianNumber(unsentCount)})
-              </Button>
-            )}
+          {unsentCount > 0 && (
+            <Button
+              size="small"
+              variant="contained"
+              disabled={syncing || !isOnline}
+              onClick={handleSync}
+              startIcon={
+                syncing ? (
+                  <CircularProgress size={14} color="inherit" />
+                ) : (
+                  <Iconify icon="ph:cloud-arrow-up" width={16} />
+                )
+              }
+              sx={{ ...precisionPrimaryButtonSx(p), minHeight: 38, px: 1.5 }}
+            >
+              ارسال ({toPersianNumber(unsentCount)})
+            </Button>
+          )}
 
-            {activeTab === 0 && (
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={loadAssignments}
-                startIcon={<Iconify icon="ph:arrows-clockwise" width={16} />}
-                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 38, px: 1.4 }}
-              >
-                به‌روزرسانی
-              </Button>
-            )}
-          </Stack>
+          {activeTab === 0 && (
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={loadAssignments}
+              startIcon={<Iconify icon="ph:arrows-clockwise" width={16} />}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 38, px: 1.4 }}
+            >
+              به‌روزرسانی
+            </Button>
+          )}
         </Stack>
-      )}
+      </Stack>
+
+      <Box sx={{ mb: 1.25 }}>
+        <OcrQueueBanner
+          docTypes={ALL_OCR_DOC_TYPES}
+          onOpenJob={(job) => {
+            setHubOcrDocType(job.docType);
+            setHubOcrJobId(job.id);
+            setHubOcrOpen(true);
+          }}
+        />
+      </Box>
 
       {/* Offline / Pending Queue Warning Banner (only shown when connected to server and offline/queued) */}
       {!localMode && (!isOnline || unsentCount > 0) && (
@@ -1046,6 +1119,8 @@ export function SiteExpertPanelMobileView() {
                         }
                       }}
                       saving={savingChecklist}
+                      incomingOcr={incomingOcr}
+                      onIncomingOcrConsumed={consumeIncomingOcr}
                     />
                   )}
 
@@ -1071,6 +1146,8 @@ export function SiteExpertPanelMobileView() {
                         setSiteStep(2);
                       }}
                       recentChecks={recentTruckChecks}
+                      incomingOcr={incomingOcr}
+                      onIncomingOcrConsumed={consumeIncomingOcr}
                     />
                   )}
 
@@ -1095,6 +1172,8 @@ export function SiteExpertPanelMobileView() {
                       dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
                       onSaved={handleSaveSample}
                       recentSamples={recentSamples}
+                      incomingOcr={incomingOcr}
+                      onIncomingOcrConsumed={consumeIncomingOcr}
                     />
                   )}
 
@@ -1119,6 +1198,8 @@ export function SiteExpertPanelMobileView() {
                         setReportSection('app');
                         switchTab(3);
                       }}
+                      incomingOcr={incomingOcr}
+                      onIncomingOcrConsumed={consumeIncomingOcr}
                     />
                   )}
                 </>
@@ -1177,6 +1258,8 @@ export function SiteExpertPanelMobileView() {
               onMarkCollected={handleMarkSampleCollected}
               onRecordBreakTest={handleRecordBreakTest}
               onRefresh={() => void loadAllSamples()}
+              incomingOcr={incomingOcr}
+              onIncomingOcrConsumed={consumeIncomingOcr}
             />
           )}
 
@@ -1238,6 +1321,8 @@ export function SiteExpertPanelMobileView() {
                       await loadOrderRecords(selectedAssignment.orderId);
                     }
                   }}
+                  incomingOcr={incomingOcr}
+                  onIncomingOcrConsumed={consumeIncomingOcr}
                 />
               ) : selectedAssignment ? (
                 <>
@@ -1446,6 +1531,32 @@ export function SiteExpertPanelMobileView() {
           setAssignments((prev) => [created, ...prev]);
           selectAssignment(created);
         }}
+        incomingOcr={incomingOcr}
+        onIncomingOcrConsumed={consumeIncomingOcr}
+      />
+
+      <CategorySelectDialog
+        open={categoryPickerOpen}
+        hasActiveOrder={Boolean(selectedAssignment)}
+        onClose={() => setCategoryPickerOpen(false)}
+        onSelectCategory={(docType) => {
+          setHubOcrDocType(docType);
+          setHubOcrJobId(undefined);
+          setHubOcrOpen(true);
+        }}
+      />
+
+      <DocumentOcrModal
+        open={hubOcrOpen}
+        docType={hubOcrDocType}
+        orderId={selectedAssignment?.orderId}
+        siteAssignmentId={selectedAssignment?.id}
+        initialJobId={hubOcrJobId}
+        onClose={() => {
+          setHubOcrOpen(false);
+          setHubOcrJobId(undefined);
+        }}
+        onApply={handleHubOcrApply}
       />
     </Box>
   );

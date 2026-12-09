@@ -547,7 +547,7 @@ export function DocumentOcrModal({
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
         <Stack direction="row" spacing={0.75} alignItems="center">
           <Iconify icon="ph:sparkle-fill" width={20} sx={{ color: p.tones.brand.fg }} />
-          <span>اسکن هوشمند و بررسی انسانی</span>
+          <span>استخراج هوشمند با هوش مصنوعی</span>
         </Stack>
         <IconButton size="small" onClick={onClose} aria-label="بستن">
           <Iconify icon="ph:x" width={18} />

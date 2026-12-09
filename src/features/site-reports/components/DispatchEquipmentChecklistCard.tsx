@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -8,8 +8,13 @@ import Collapse from '@mui/material/Collapse';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import { toast } from 'sonner';
 
 import { Iconify } from '@/components/ui/iconify';
+import {
+  mapPrePourDispatchChecklistToDraft,
+  type IncomingOcrPayload,
+} from '@/features/document-ocr';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { toPersianNumber } from '@/lib/utils/persian-utils';
 import {
@@ -30,6 +35,8 @@ interface Props {
   onChange: (next: PrePourChecklist) => void;
   onSaveAndContinue: (overrideChecklist?: PrePourChecklist) => Promise<void> | void;
   saving?: boolean;
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
 export function DispatchEquipmentChecklistCard({
@@ -38,11 +45,34 @@ export function DispatchEquipmentChecklistCard({
   onChange,
   onSaveAndContinue,
   saving = false,
+  incomingOcr,
+  onIncomingOcrConsumed,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
   const [showSiteChecks, setShowSiteChecks] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
+  const consumedTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!incomingOcr || incomingOcr.validated.docType !== 'PRE_POUR_DISPATCH_CHECKLIST') return;
+    if (consumedTokenRef.current === incomingOcr.token) return;
+    consumedTokenRef.current = incomingOcr.token;
+
+    const draft = mapPrePourDispatchChecklistToDraft(incomingOcr.validated);
+    onChange({
+      ...checklist,
+      ...draft,
+      equipmentChecked: {
+        ...(checklist.equipmentChecked ?? {}),
+        ...(draft.equipmentChecked ?? {}),
+      },
+      preparedMoldCount: draft.plannedMoldCount ?? checklist.preparedMoldCount,
+    });
+    setShowSiteChecks(true);
+    toast.success('اطلاعات چک‌لیست اعزام و پیش از بتن‌ریزی بارگذاری شد');
+    onIncomingOcrConsumed?.(incomingOcr.token);
+  }, [incomingOcr, checklist, onChange, onIncomingOcrConsumed]);
 
   const vol = assignment.orderSummary?.volumeM3 ?? null;
   const suggestion = calculateSuggestedSampling(vol);

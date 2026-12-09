@@ -139,7 +139,7 @@ export function OcrQueueBanner({ docTypes, orderId, onOpenJob }: Props) {
         <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
           <Iconify icon="ph:sparkle-fill" width={16} sx={{ color: p.tones.brand.fg }} />
           <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary }}>
-            صف اسکن OCR:
+            صف استخراج هوشمند:
           </Typography>
           {readyCount > 0 && (
             <PrecisionStatusPill

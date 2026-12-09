@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -25,6 +25,7 @@ import {
   OcrQueueBanner,
   parseJalaliDateToIsoDate,
   type DocumentOcrApplyPayload,
+  type IncomingOcrPayload,
   type OcrDocumentType,
 } from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
@@ -41,6 +42,8 @@ interface Props {
   selectedAssignment: SiteAssignment | null;
   samples: SiteSample[];
   onDataImported: () => Promise<void> | void;
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
 interface DocCardConfig {
@@ -149,9 +152,12 @@ export function PaperArchiveOcrHub({
   selectedAssignment,
   samples,
   onDataImported,
+  incomingOcr,
+  onIncomingOcrConsumed,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
+  const consumedTokenRef = useRef<string | null>(null);
 
   const [targetAssignmentId, setTargetAssignmentId] = useState<string>(
     selectedAssignment?.id ?? assignments[0]?.id ?? '',
@@ -180,7 +186,7 @@ export function PaperArchiveOcrHub({
     setOcrOpen(true);
   };
 
-  const handleApply = async (result: DocumentOcrApplyPayload) => {
+  const handleApply = useCallback(async (result: DocumentOcrApplyPayload) => {
     setImporting(true);
     try {
       const { validated } = result;
@@ -456,7 +462,27 @@ export function PaperArchiveOcrHub({
     } finally {
       setImporting(false);
     }
-  };
+  }, [assignments, samples, targetAssignment, onDataImported]);
+
+  useEffect(() => {
+    if (!incomingOcr) return;
+    if (
+      incomingOcr.validated.docType !== 'DISPATCH_SCHEDULE' &&
+      incomingOcr.validated.docType !== 'PROJECT_BREAK_LEDGER'
+    ) {
+      return;
+    }
+    if (consumedTokenRef.current === incomingOcr.token) return;
+    consumedTokenRef.current = incomingOcr.token;
+
+    void handleApply({
+      docType: incomingOcr.docType,
+      validated: incomingOcr.validated,
+      sourceImageDataUrl: '',
+    }).finally(() => {
+      onIncomingOcrConsumed?.(incomingOcr.token);
+    });
+  }, [incomingOcr, handleApply, onIncomingOcrConsumed]);
 
   const renderCard = (card: DocCardConfig, disabled = false) => (
     <ButtonBase

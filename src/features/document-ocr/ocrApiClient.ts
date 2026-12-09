@@ -1,5 +1,10 @@
 import axios from 'axios';
-import { apiClient, isLocalDemoMode } from '@/shared/api/client';
+import {
+  apiClient,
+  getApiBaseUrl,
+  isLocalDemoMode,
+  JWT_STORAGE_KEY,
+} from '@/shared/api/client';
 import { ApiError } from '@/shared/api/types';
 import { preprocessDocumentImage, type PreprocessedDocumentImage } from './imagePreprocessor';
 import { getMockOcrPayload } from './mockFixtures';
@@ -47,7 +52,28 @@ export class OcrClientError extends Error {
   }
 }
 
-export function classifyOcrHttpError(error: unknown): OcrClientError {
+export function isGoogleAppsScriptUrl(baseUrl: string): boolean {
+  const normalized = baseUrl.trim().replace(/\/+$/, '').toLowerCase();
+  if (!normalized) return false;
+  return normalized.includes('script.google.com') || normalized.endsWith('/exec');
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const buffer = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    chunks.push(String.fromCharCode(...slice));
+  }
+  return btoa(chunks.join(''));
+}
+
+export function classifyOcrHttpError(
+  error: unknown,
+  fallbackMessage?: string,
+): OcrClientError {
   if (error instanceof OcrClientError) {
     return error;
   }
@@ -61,7 +87,7 @@ export function classifyOcrHttpError(error: unknown): OcrClientError {
       ? error.message
       : typeof record.message === 'string'
         ? record.message
-        : '';
+        : fallbackMessage ?? '';
 
   if (
     axios.isCancel(error) ||
@@ -91,7 +117,9 @@ export function classifyOcrHttpError(error: unknown): OcrClientError {
   }
 
   let statusCode: number | undefined;
-  if (error instanceof ApiError) {
+  if (typeof error === 'number') {
+    statusCode = error;
+  } else if (error instanceof ApiError) {
     statusCode = error.statusCode;
   } else if (typeof record.statusCode === 'number') {
     statusCode = record.statusCode;
@@ -256,23 +284,97 @@ export async function extractDocumentWithOcr<T extends OcrDocumentType>(
     const prepared = params.preprocessed ?? (await preprocessDocumentImage(params.image));
     assertNotAborted(params.signal);
 
-    const formData = new FormData();
-    formData.append('file', prepared.blob, 'document.jpg');
-    formData.append('docType', params.docType);
-    formData.append('schemaVersion', '1');
+    const baseUrl = getApiBaseUrl();
+    let rawBody: unknown;
 
-    const response = await apiClient.post<ServerOcrEnvelope | Record<string, unknown>>(
-      '/ocr/extract',
-      formData,
-      {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: params.timeoutMs ?? 45_000,
+    if (isGoogleAppsScriptUrl(baseUrl)) {
+      const gasUrl = baseUrl.trim().replace(/\/+$/, '');
+      const imageBase64 = await blobToBase64(prepared.blob);
+      assertNotAborted(params.signal);
+
+      let apiSecret: string | undefined;
+      try {
+        apiSecret = localStorage.getItem(JWT_STORAGE_KEY)?.trim() || undefined;
+      } catch {
+        apiSecret = undefined;
+      }
+
+      const fileName =
+        params.image instanceof File && params.image.name
+          ? params.image.name
+          : 'scan.jpg';
+
+      const gasPayload = JSON.stringify({
+        action: 'extract',
+        docType: params.docType,
+        schemaVersion: '1.0',
+        mimeType: prepared.mimeType || 'image/jpeg',
+        fileName,
+        imageBase64,
+        ...(apiSecret ? { apiSecret } : {}),
+      });
+
+      const gasResponse = await axios.post<unknown>(gasUrl, gasPayload, {
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        timeout: params.timeoutMs ?? 60_000,
         signal: params.signal,
-        skipGlobalErrorToast: true,
-      },
-    );
+      });
 
-    const body = response.data;
+      let parsedGasBody: unknown = gasResponse.data;
+      if (typeof parsedGasBody === 'string') {
+        const trimmedText = parsedGasBody.trim();
+        if (
+          /<html|<!doctype|ServiceLogin|accounts\.google\.com/i.test(trimmedText)
+        ) {
+          throw new OcrClientError({
+            code: 'UNAUTHORIZED',
+            retryable: false,
+            statusCode: 401,
+            messageFa:
+              'دسترسی به وب‌اپ Google Apps Script عمومی نیست (Who has access باید روی Anyone باشد).',
+          });
+        }
+        try {
+          parsedGasBody = JSON.parse(trimmedText) as unknown;
+        } catch (parseErr) {
+          throw new OcrClientError({
+            code: 'INVALID_RESPONSE',
+            retryable: false,
+            messageFa: 'پاسخ وب‌اپ Google Apps Script در قالب JSON معتبر نیست.',
+            cause: parseErr,
+          });
+        }
+      }
+
+      if (isPlainRecord(parsedGasBody) && parsedGasBody.ok === false) {
+        const gasErr = isPlainRecord(parsedGasBody.error) ? parsedGasBody.error : {};
+        const httpStatus =
+          typeof gasErr.httpStatus === 'number' ? gasErr.httpStatus : 500;
+        const msg =
+          typeof gasErr.message === 'string' ? gasErr.message : undefined;
+        throw classifyOcrHttpError(httpStatus, msg);
+      }
+
+      rawBody = parsedGasBody;
+    } else {
+      const formData = new FormData();
+      formData.append('file', prepared.blob, 'document.jpg');
+      formData.append('docType', params.docType);
+      formData.append('schemaVersion', '1');
+
+      const response = await apiClient.post<ServerOcrEnvelope | Record<string, unknown>>(
+        '/ocr/extract',
+        formData,
+        {
+          timeout: params.timeoutMs ?? 45_000,
+          signal: params.signal,
+          skipGlobalErrorToast: true,
+        },
+      );
+      rawBody = response.data;
+    }
+
+    const body = rawBody;
     if (!isPlainRecord(body)) {
       throw new OcrClientError({
         code: 'INVALID_RESPONSE',

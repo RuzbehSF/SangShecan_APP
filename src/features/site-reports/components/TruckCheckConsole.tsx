@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
@@ -14,7 +14,12 @@ import Switch from '@mui/material/Switch';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import MenuItem from '@mui/material/MenuItem';
+import { toast } from 'sonner';
 import { Iconify } from '@/components/ui/iconify';
+import {
+  mapFreshConcreteToTruckChecks,
+  type IncomingOcrPayload,
+} from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
@@ -22,6 +27,7 @@ import { sanitizePersianNumericInput, toPersianNumber } from '@/lib/utils/persia
 import {
   getPrecisionPalette,
   precisionBrandChipButtonSx,
+  precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { DigitalSignatureRecord, DispatchedTruckSummary, SiteOrderSummary, TruckCheck } from '../types';
@@ -39,6 +45,8 @@ interface Props {
   onSaved: (check: TruckCheck) => void | Promise<void>;
   onContinueToSampling?: (plateNumber: string) => void;
   recentChecks?: TruckCheck[];
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
 export function TruckCheckConsole({
@@ -52,6 +60,8 @@ export function TruckCheckConsole({
   onSaved,
   onContinueToSampling,
   recentChecks = [],
+  incomingOcr,
+  onIncomingOcrConsumed,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
@@ -81,6 +91,43 @@ export function TruckCheckConsole({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingCheck, setPendingCheck] = useState<TruckCheck | null>(null);
+  const [ocrQueue, setOcrQueue] = useState<Array<Omit<TruckCheck, 'id'>>>([]);
+  const [ocrQueueIndex, setOcrQueueIndex] = useState(0);
+  const consumedTokenRef = useRef<string | null>(null);
+
+  const applyTruckDraftToForm = useCallback((draft: Omit<TruckCheck, 'id'>) => {
+    setSelectedTruckId(null);
+    setPlateNumber(draft.plateNumber);
+    setInitialSlumpMm(draft.details?.initialSlumpMm ?? draft.slumpMm);
+    setFinalSlumpMm(draft.details?.finalSlumpMm ?? draft.slumpMm);
+    setTemperatureC(draft.temperatureC);
+    if (draft.ambientTempC != null) {
+      setAmbientTempC(draft.ambientTempC);
+    }
+    setWaterAddedLiters(String(draft.waterAddedLiters ?? 0));
+    setAdditiveCode(draft.additiveCode ?? '');
+    setAdditiveAmountLiters(draft.additiveAmountLiters != null ? String(draft.additiveAmountLiters) : '');
+    setIsRejected(draft.isRejected);
+    setRejectionReason(draft.rejectionReason ?? '');
+  }, []);
+
+  useEffect(() => {
+    if (!incomingOcr || incomingOcr.validated.docType !== 'FRESH_CONCRETE_LOG') return;
+    if (consumedTokenRef.current === incomingOcr.token) return;
+    consumedTokenRef.current = incomingOcr.token;
+
+    const mapped = mapFreshConcreteToTruckChecks(incomingOcr.validated, {
+      orderId,
+      siteAssignmentId: assignmentId,
+    });
+    if (mapped.length > 0) {
+      applyTruckDraftToForm(mapped[0]);
+      setOcrQueue(mapped.length > 1 ? mapped : []);
+      setOcrQueueIndex(0);
+      toast.success('اطلاعات کنترل بتن تازه در فرم بارگذاری شد');
+    }
+    onIncomingOcrConsumed?.(incomingOcr.token);
+  }, [incomingOcr, orderId, assignmentId, applyTruckDraftToForm, onIncomingOcrConsumed]);
 
   const checkedTruckIds = useMemo(() => {
     const matched = new Set<string>();
@@ -212,6 +259,64 @@ export function TruckCheckConsole({
             </Typography>
             <PrecisionStatusPill label="ثبت میدانی" tone="brand" isDark={isDark} dense />
           </Stack>
+
+          {ocrQueue.length > 1 && (
+            <Box
+              sx={{
+                mb: 2,
+                px: 1.25,
+                py: 0.9,
+                borderRadius: '10px',
+                bgcolor: p.tones.brand.bg,
+                border: `1px solid ${p.tones.brand.border}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 0.75,
+              }}
+            >
+              <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+                ردیف {toPersianNumber(ocrQueueIndex + 1)} از {toPersianNumber(ocrQueue.length)} بارگذاری شد — لطفاً بررسی و امضا کنید
+              </Typography>
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={ocrQueueIndex === 0}
+                  onClick={() => {
+                    const prevIdx = ocrQueueIndex - 1;
+                    setOcrQueueIndex(prevIdx);
+                    applyTruckDraftToForm(ocrQueue[prevIdx]);
+                  }}
+                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 12.5 }}
+                >
+                  قبلی
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={ocrQueueIndex >= ocrQueue.length - 1}
+                  onClick={() => {
+                    const nextIdx = ocrQueueIndex + 1;
+                    setOcrQueueIndex(nextIdx);
+                    applyTruckDraftToForm(ocrQueue[nextIdx]);
+                  }}
+                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 12.5 }}
+                >
+                  بعدی
+                </Button>
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => setOcrQueue([])}
+                  sx={{ minWidth: 'auto', px: 0.75, fontSize: 12.5, color: p.textSecondary }}
+                >
+                  بستن
+                </Button>
+              </Stack>
+            </Box>
+          )}
 
           {formError && (
             <Box sx={{ mb: 2 }}>

@@ -1,11 +1,14 @@
+import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/shared/api/client';
 import { ApiError } from '@/shared/api/types';
 import {
+  blobToBase64,
   classifyOcrHttpError,
   computeScaledDimensions,
   extractDocumentWithOcr,
   getMockOcrPayload,
+  isGoogleAppsScriptUrl,
   OcrClientError,
   type OcrDocumentType,
   type PreprocessedDocumentImage,
@@ -29,6 +32,7 @@ function makeDummyPreprocessed(): PreprocessedDocumentImage {
 describe('Document OCR Client, Image Preprocessor & Mock Fixtures', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('computes scaled dimensions without upscaling small images or accepting invalid bounds', () => {
@@ -182,6 +186,7 @@ describe('Document OCR Client, Image Preprocessor & Mock Fixtures', () => {
     expect(form.get('docType')).toBe('ORDER_MIX_DESIGN');
     expect(form.get('schemaVersion')).toBe('1');
     expect(form.get('file')).toBeInstanceOf(Blob);
+    expect((config?.headers as Record<string, unknown> | undefined)?.['Content-Type']).toBeUndefined();
     expect(config?.skipGlobalErrorToast).toBe(true);
     expect(config?.timeout).toBe(45_000);
 
@@ -207,5 +212,108 @@ describe('Document OCR Client, Image Preprocessor & Mock Fixtures', () => {
       code: 'INVALID_RESPONSE',
       retryable: false,
     });
+  });
+
+  it('detects Google Apps Script URLs and encodes blobs to Base64', async () => {
+    expect(
+      isGoogleAppsScriptUrl(
+        'https://script.google.com/macros/s/AKfycbx123/exec',
+      ),
+    ).toBe(true);
+    expect(
+      isGoogleAppsScriptUrl(
+        'https://script.google.com/macros/s/AKfycbx123/exec/',
+      ),
+    ).toBe(true);
+    expect(isGoogleAppsScriptUrl('https://ocr.example.workers.dev')).toBe(false);
+    expect(isGoogleAppsScriptUrl('')).toBe(false);
+
+    const sampleBlob = new Blob([new Uint8Array([79, 82, 66, 73, 84])], {
+      type: 'image/jpeg',
+    });
+    const encoded = await blobToBase64(sampleBlob);
+    expect(encoded).toBe(btoa('ORBIT'));
+  });
+
+  it('posts Base64 JSON with text/plain;charset=utf-8 to GAS /exec and maps ok:false errors', async () => {
+    const gasUrl = 'https://script.google.com/macros/s/AKfycbzTestDeploy/exec';
+    vi.stubEnv('VITE_API_BASE_URL', gasUrl);
+    const preprocessed = makeDummyPreprocessed();
+    const expectedBase64 = await blobToBase64(preprocessed.blob);
+
+    const axiosPostSpy = vi.spyOn(axios, 'post').mockResolvedValueOnce({
+      data: {
+        ok: true,
+        data: getMockOcrPayload('ORDER_MIX_DESIGN'),
+        meta: {
+          provider: 'gemini-gas',
+          model: 'gemini-2.5-flash',
+          requestId: 'gas-req-1',
+          latencyMs: 620,
+        },
+      },
+    });
+
+    const result = await extractDocumentWithOcr({
+      docType: 'ORDER_MIX_DESIGN',
+      image: preprocessed.blob,
+      preprocessed,
+      mode: 'server',
+    });
+
+    expect(axiosPostSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, rawPayload, config] = axiosPostSpy.mock.calls[0];
+    expect(calledUrl).toBe(gasUrl);
+    expect((config?.headers as Record<string, string>)['Content-Type']).toBe(
+      'text/plain;charset=utf-8',
+    );
+    expect(typeof rawPayload).toBe('string');
+    const parsedBody = JSON.parse(rawPayload as string) as Record<string, unknown>;
+    expect(parsedBody).toMatchObject({
+      action: 'extract',
+      docType: 'ORDER_MIX_DESIGN',
+      schemaVersion: '1.0',
+      mimeType: 'image/jpeg',
+      imageBase64: expectedBase64,
+    });
+    expect(result.meta.provider).toBe('gemini-gas');
+    expect(result.validated.concreteGrade.value).toBe('C30');
+
+    const errorCases: Array<{
+      httpStatus: number;
+      expectedCode: string;
+      expectedRetryable: boolean;
+    }> = [
+      { httpStatus: 401, expectedCode: 'UNAUTHORIZED', expectedRetryable: false },
+      { httpStatus: 413, expectedCode: 'PAYLOAD_TOO_LARGE', expectedRetryable: false },
+      { httpStatus: 429, expectedCode: 'RATE_LIMITED', expectedRetryable: true },
+      { httpStatus: 502, expectedCode: 'SERVER_ERROR', expectedRetryable: true },
+    ];
+
+    for (const tc of errorCases) {
+      axiosPostSpy.mockResolvedValueOnce({
+        data: {
+          ok: false,
+          error: {
+            httpStatus: tc.httpStatus,
+            code: 'GAS_ERR',
+            message: 'Simulated GAS error',
+            retryable: tc.expectedRetryable,
+          },
+        },
+      });
+
+      await expect(
+        extractDocumentWithOcr({
+          docType: 'ORDER_MIX_DESIGN',
+          image: preprocessed.blob,
+          preprocessed,
+          mode: 'server',
+        }),
+      ).rejects.toMatchObject({
+        code: tc.expectedCode,
+        retryable: tc.expectedRetryable,
+      });
+    }
   });
 });

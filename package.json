@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "build:gas": "node services/ocr-apps-script/build-gas.mjs",
+    "test": "vitest run src",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

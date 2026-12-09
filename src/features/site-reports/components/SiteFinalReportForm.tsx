@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
@@ -11,7 +11,9 @@ import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
+import { toast } from 'sonner';
 import { Iconify } from '@/components/ui/iconify';
+import { mapSiteFinalReportToDraft, type IncomingOcrPayload } from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
@@ -34,6 +36,8 @@ interface Props {
   onSaved: (report: SiteReport) => void | Promise<void>;
   onOpenExport?: () => void;
   recentReports?: SiteReport[];
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
 interface AdditiveFormRow {
@@ -58,9 +62,12 @@ export function SiteFinalReportForm({
   onSaved,
   onOpenExport,
   recentReports = [],
+  incomingOcr,
+  onIncomingOcrConsumed,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
+  const consumedTokenRef = useRef<string | null>(null);
   const [deliveredVolumeM3, setDeliveredVolumeM3] = useState<string>(
     defaultDeliveredVolumeM3 && defaultDeliveredVolumeM3 > 0 ? String(defaultDeliveredVolumeM3) : '',
   );
@@ -78,6 +85,40 @@ export function SiteFinalReportForm({
   const [completed, setCompleted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingReport, setPendingReport] = useState<SiteReport | null>(null);
+
+  useEffect(() => {
+    if (!incomingOcr || incomingOcr.validated.docType !== 'SITE_FINAL_REPORT') return;
+    if (consumedTokenRef.current === incomingOcr.token) return;
+    consumedTokenRef.current = incomingOcr.token;
+
+    const draft = mapSiteFinalReportToDraft(incomingOcr.validated, {
+      orderId,
+      siteAssignmentId: assignmentId,
+    });
+    if (draft.deliveredVolumeM3 > 0) setDeliveredVolumeM3(String(draft.deliveredVolumeM3));
+    if (draft.emptyCylindersCount >= 0) setEmptyCylindersCount(draft.emptyCylindersCount);
+    if (draft.additivesUsed.length > 0) {
+      setAdditives(
+        draft.additivesUsed.map((item) => ({
+          code: item.code || '',
+          name: item.name || '',
+          amount: item.amount != null ? String(item.amount) : '',
+          unit: item.unit || 'liter',
+        })),
+      );
+    }
+    if (draft.details?.curingExplained != null) setCuringExplained(draft.details.curingExplained);
+    if (draft.details?.supervisionErrorsSummary) {
+      setSupervisionErrorsSummary(draft.details.supervisionErrorsSummary);
+    }
+    if (draft.details?.personnelFaultsSummary) {
+      setPersonnelFaultsSummary(draft.details.personnelFaultsSummary);
+    }
+    if (draft.reportText) setReportText(draft.reportText);
+
+    toast.success('اطلاعات گزارش نهایی در فرم بارگذاری شد');
+    onIncomingOcrConsumed?.(incomingOcr.token);
+  }, [incomingOcr, orderId, assignmentId, onIncomingOcrConsumed]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

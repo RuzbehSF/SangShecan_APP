@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
@@ -12,7 +12,12 @@ import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import Switch from '@mui/material/Switch';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import { toast } from 'sonner';
 import { Iconify } from '@/components/ui/iconify';
+import {
+  mapSiteSamplingLogToSampleDrafts,
+  type IncomingOcrPayload,
+} from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
@@ -20,6 +25,7 @@ import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@
 import {
   getPrecisionPalette,
   precisionBrandChipButtonSx,
+  precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { DigitalSignatureRecord, DispatchedTruckSummary, SiteSample } from '../types';
@@ -50,6 +56,8 @@ interface Props {
   dispatchedTrucks?: DispatchedTruckSummary[];
   onSaved: (sample: SiteSample) => void | Promise<void>;
   recentSamples?: SiteSample[];
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
 export function SiteSamplingForm({
@@ -64,6 +72,8 @@ export function SiteSamplingForm({
   dispatchedTrucks = [],
   onSaved,
   recentSamples = [],
+  incomingOcr,
+  onIncomingOcrConsumed,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
@@ -90,6 +100,56 @@ export function SiteSamplingForm({
   const [submittedCode, setSubmittedCode] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingSample, setPendingSample] = useState<SiteSample | null>(null);
+  const [ocrQueue, setOcrQueue] = useState<Array<Omit<SiteSample, 'id'>>>([]);
+  const [ocrQueueIndex, setOcrQueueIndex] = useState(0);
+  const consumedTokenRef = useRef<string | null>(null);
+
+  const applySampleDraftToForm = useCallback((draft: Omit<SiteSample, 'id'>) => {
+    if (draft.sampleCode) setSampleCode(draft.sampleCode);
+    if (draft.plateNumber) setPlateNumber(draft.plateNumber);
+    if (draft.specimenShape) setSpecimenShape(draft.specimenShape);
+    if (draft.cubeCount > 0) setCubeCount(draft.cubeCount);
+    if (draft.ambientTempC != null) setAmbientTempC(draft.ambientTempC);
+    if (draft.weatherCondition) setWeatherCondition(draft.weatherCondition);
+    if (draft.locationName) setLocationName(draft.locationName);
+    if (draft.details) {
+      if (draft.details.placedOnLevelSurface != null) {
+        setPlacedOnLevelSurface(draft.details.placedOnLevelSurface);
+      }
+      if (draft.details.protectedUnderNylon != null) {
+        setProtectedUnderNylon(draft.details.protectedUnderNylon);
+      }
+      if (draft.details.withSupervisionLab != null) {
+        setWithSupervisionLab(draft.details.withSupervisionLab);
+      }
+      if (draft.details.isPreAdditionWitnessSample != null) {
+        setIsPreAdditionWitnessSample(draft.details.isPreAdditionWitnessSample);
+      }
+      if (draft.details.supervisionLabErrorObserved != null) {
+        setSupervisionLabErrorObserved(draft.details.supervisionLabErrorObserved);
+      }
+      setSupervisionLabErrorNote(draft.details.supervisionLabErrorNote ?? '');
+    }
+    setNotes(draft.notes ?? '');
+  }, []);
+
+  useEffect(() => {
+    if (!incomingOcr || incomingOcr.validated.docType !== 'SITE_SAMPLING_LOG') return;
+    if (consumedTokenRef.current === incomingOcr.token) return;
+    consumedTokenRef.current = incomingOcr.token;
+
+    const mapped = mapSiteSamplingLogToSampleDrafts(incomingOcr.validated, {
+      orderId,
+      siteAssignmentId: assignmentId,
+    });
+    if (mapped.length > 0) {
+      applySampleDraftToForm(mapped[0]);
+      setOcrQueue(mapped.length > 1 ? mapped : []);
+      setOcrQueueIndex(0);
+      toast.success('اطلاعات نمونه‌گیری در فرم بارگذاری شد');
+    }
+    onIncomingOcrConsumed?.(incomingOcr.token);
+  }, [incomingOcr, orderId, assignmentId, applySampleDraftToForm, onIncomingOcrConsumed]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,6 +226,63 @@ export function SiteSamplingForm({
 
   return (
     <Stack spacing={3}>
+      {ocrQueue.length > 1 && (
+        <Box
+          sx={{
+            px: 1.25,
+            py: 0.9,
+            borderRadius: '10px',
+            bgcolor: p.tones.brand.bg,
+            border: `1px solid ${p.tones.brand.border}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 0.75,
+          }}
+        >
+          <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+            ردیف {toPersianNumber(ocrQueueIndex + 1)} از {toPersianNumber(ocrQueue.length)} بارگذاری شد — لطفاً بررسی و امضا کنید
+          </Typography>
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={ocrQueueIndex === 0}
+              onClick={() => {
+                const prevIdx = ocrQueueIndex - 1;
+                setOcrQueueIndex(prevIdx);
+                applySampleDraftToForm(ocrQueue[prevIdx]);
+              }}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 12.5 }}
+            >
+              قبلی
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={ocrQueueIndex >= ocrQueue.length - 1}
+              onClick={() => {
+                const nextIdx = ocrQueueIndex + 1;
+                setOcrQueueIndex(nextIdx);
+                applySampleDraftToForm(ocrQueue[nextIdx]);
+              }}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 12.5 }}
+            >
+              بعدی
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setOcrQueue([])}
+              sx={{ minWidth: 'auto', px: 0.75, fontSize: 12.5, color: p.textSecondary }}
+            >
+              بستن
+            </Button>
+          </Stack>
+        </Box>
+      )}
+
       <Card
         component="form"
         onSubmit={handleSubmit}

@@ -110,6 +110,12 @@ class ApiClient {
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
         config.baseURL = resolveFullApiPrefix();
+        if (typeof FormData !== 'undefined' && config.data instanceof FormData && config.headers) {
+          if (typeof config.headers.delete === 'function') {
+            config.headers.delete('Content-Type');
+          }
+          delete (config.headers as Record<string, unknown>)['Content-Type'];
+        }
         const token = this.getToken();
         if (token && config.headers) {
           config.headers.Authorization = `Bearer ${token}`;

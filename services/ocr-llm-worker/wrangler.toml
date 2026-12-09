@@ -1,0 +1,10 @@
+name = "orbit-lab-ocr-worker"
+main = "src/index.ts"
+compatibility_date = "2025-01-15"
+
+[vars]
+GEMINI_PRIMARY_MODEL = "gemini-2.5-flash"
+GEMINI_FALLBACK_MODEL = "gemini-2.5-flash-lite"
+OPENROUTER_FALLBACK_MODEL = "google/gemma-3-27b-it:free"
+ALLOWED_ORIGINS = "*"
+MAX_FILE_BYTES = "5242880"

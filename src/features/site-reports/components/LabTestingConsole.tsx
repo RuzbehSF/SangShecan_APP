@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -9,6 +9,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -25,6 +26,12 @@ import {
   precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
+import {
+  mapLabBreakSheetToBreakTestDraft,
+  mapLabDailyBreakLogToGroupedDrafts,
+  type IncomingOcrPayload,
+  type LabDailyBreakGroupDraft,
+} from '@/features/document-ocr';
 import type { DigitalSignatureRecord, SampleBreakTest, SiteAssignment, SiteSample } from '../types';
 import { SignaturePadModal } from './SignaturePadModal';
 import {
@@ -49,6 +56,8 @@ interface Props {
     breakTest: Omit<SampleBreakTest, 'id' | 'testedAt'>,
   ) => Promise<void>;
   onRefresh: () => void;
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
 type LabSubTab = 'pickup' | 'breaks' | 'archive';
@@ -59,6 +68,8 @@ export function LabTestingConsole({
   onMarkCollected,
   onRecordBreakTest,
   onRefresh,
+  incomingOcr,
+  onIncomingOcrConsumed,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
@@ -82,6 +93,81 @@ export function LabTestingConsole({
     sampleId: string;
     payload: Omit<SampleBreakTest, 'id' | 'testedAt'>;
   } | null>(null);
+  const [dailyBatchItems, setDailyBatchItems] = useState<
+    Array<{ group: LabDailyBreakGroupDraft; targetSampleId: string }>
+  >([]);
+  const consumedTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!incomingOcr) return;
+    if (consumedTokenRef.current === incomingOcr.token) return;
+
+    const normalizeCode = (code: string) => toEnglishNumber(code.trim()).toUpperCase();
+
+    if (incomingOcr.validated.docType === 'LAB_DAILY_BREAK_LOG') {
+      consumedTokenRef.current = incomingOcr.token;
+      const grouped = mapLabDailyBreakLogToGroupedDrafts(incomingOcr.validated);
+      if (grouped.length > 0) {
+        const mapped = grouped.map((group) => {
+          const norm = normalizeCode(group.sampleCode);
+          const match = samples.find((s) => normalizeCode(s.sampleCode) === norm);
+          return { group, targetSampleId: match?.id ?? '' };
+        });
+        setDailyBatchItems(mapped);
+        setSubTab('breaks');
+        toast.success(`${toPersianNumber(mapped.length)} سری شکست از دفتر روزانه آماده ثبت شد`);
+      }
+      onIncomingOcrConsumed?.(incomingOcr.token);
+      return;
+    }
+
+    if (incomingOcr.validated.docType === 'LAB_BREAK_SHEET') {
+      consumedTokenRef.current = incomingOcr.token;
+      const draft = mapLabBreakSheetToBreakTestDraft(incomingOcr.validated);
+      const norm = draft.sampleCode ? normalizeCode(draft.sampleCode) : '';
+      const matched = norm ? samples.find((s) => normalizeCode(s.sampleCode) === norm) : undefined;
+
+      if (matched) {
+        setSubTab('breaks');
+        setBreakSample(matched);
+        setBreakAgeDays(draft.ageDays);
+        if (draft.operatorName) setOperatorName(draft.operatorName);
+        if (draft.machineCode) setMachineCode(draft.machineCode);
+        if (draft.specimens && draft.specimens.length > 0) {
+          setSpecimens(
+            draft.specimens.map((sp) => ({
+              weightKg: sp.weightKg != null ? String(sp.weightKg) : '',
+              loadKn: sp.loadKn != null ? String(sp.loadKn) : '',
+              strengthMpa: sp.strengthMpa > 0 ? String(sp.strengthMpa) : '',
+            })),
+          );
+        }
+        setNotes('');
+        toast.success(`نتایج برگه شکست برای نمونه ${toPersianNumber(matched.sampleCode)} بارگذاری شد`);
+      } else {
+        setSubTab('breaks');
+        setDailyBatchItems([
+          {
+            group: {
+              sampleCode: draft.sampleCode || 'نمونه نامشخص',
+              ageDays: draft.ageDays,
+              specimenShape: draft.specimenShape,
+              operatorName: draft.operatorName ?? null,
+              machineCode: draft.machineCode ?? null,
+              testDateJalali: draft.testDateJalali ?? null,
+              specimens: draft.specimens ?? [],
+              meanStrengthMpa: draft.compressiveStrengthMpa,
+              meanLoadKn: draft.breakingLoadKn ?? null,
+              meanWeightKg: draft.specimenWeightKg ?? null,
+            },
+            targetSampleId: '',
+          },
+        ]);
+        toast.info('کد نمونه به‌صورت خودکار یافت نشد؛ نمونه مقصد را انتخاب کنید.');
+      }
+      onIncomingOcrConsumed?.(incomingOcr.token);
+    }
+  }, [incomingOcr, samples, onIncomingOcrConsumed]);
 
   const assignmentByOrderId = useMemo(() => {
     const map = new Map<string, SiteAssignment>();
@@ -381,6 +467,101 @@ export function LabTestingConsole({
       {/* Sub-tab 2: 3, 7, 28 day Compression Breaks */}
       {subTab === 'breaks' && (
         <Stack spacing={1.25}>
+          {dailyBatchItems.length > 0 && (
+            <Card
+              sx={{
+                p: 1.5,
+                borderRadius: '14px',
+                bgcolor: p.tones.brand.bg,
+                border: `1px solid ${p.tones.brand.border}`,
+                boxShadow: 'none',
+              }}
+            >
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+                  دسته شکست استخراج‌شده ({toPersianNumber(dailyBatchItems.length)} سری)
+                </Typography>
+                <Button size="small" variant="text" onClick={() => setDailyBatchItems([])} sx={{ fontSize: 12 }}>
+                  بستن
+                </Button>
+              </Stack>
+              <Stack spacing={0.85}>
+                {dailyBatchItems.map((item, idx) => {
+                  const matchedSample = samples.find((s) => s.id === item.targetSampleId);
+                  return (
+                    <Box
+                      key={`${item.group.sampleCode}-${item.group.ageDays}-${idx}`}
+                      sx={{
+                        p: 1,
+                        borderRadius: '10px',
+                        bgcolor: p.surface,
+                        border: `1px solid ${matchedSample ? p.tones.success.border : p.tones.warning.border}`,
+                        display: 'flex',
+                        flexDirection: { xs: 'column', sm: 'row' },
+                        alignItems: { xs: 'stretch', sm: 'center' },
+                        justifyContent: 'space-between',
+                        gap: 1,
+                      }}
+                    >
+                      <Box>
+                        <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary, display: 'block' }}>
+                          {toPersianNumber(item.group.sampleCode)} · {toPersianNumber(item.group.ageDays)} روزه · میانگین {toPersianNumber(item.group.meanStrengthMpa)} MPa
+                        </Typography>
+                        <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 12 }}>
+                          {toPersianNumber(item.group.specimens.length)} آزمونه · {matchedSample ? 'تطبیق خودکار با نمونه ✓' : 'نیازمند انتخاب نمونه مقصد'}
+                        </Typography>
+                      </Box>
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <TextField
+                          select
+                          size="small"
+                          label="نمونه مقصد"
+                          value={item.targetSampleId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDailyBatchItems((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, targetSampleId: val } : row)),
+                            );
+                          }}
+                          sx={{ minWidth: 150 }}
+                        >
+                          {samples.map((s) => (
+                            <MenuItem key={s.id || s.sampleCode} value={s.id || ''}>
+                              {toPersianNumber(s.sampleCode)} ({toPersianNumber(s.plateNumber)})
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          disabled={!matchedSample}
+                          onClick={() => {
+                            if (!matchedSample) return;
+                            setBreakSample(matchedSample);
+                            setBreakAgeDays(item.group.ageDays);
+                            if (item.group.operatorName) setOperatorName(item.group.operatorName);
+                            if (item.group.machineCode) setMachineCode(item.group.machineCode);
+                            setSpecimens(
+                              item.group.specimens.map((sp) => ({
+                                weightKg: sp.weightKg != null ? String(sp.weightKg) : '',
+                                loadKn: sp.loadKn != null ? String(sp.loadKn) : '',
+                                strengthMpa: sp.strengthMpa > 0 ? String(sp.strengthMpa) : '',
+                              })),
+                            );
+                            setNotes('');
+                          }}
+                          sx={{ ...precisionPrimaryButtonSx(p), minHeight: 34, px: 1.25, fontSize: 12.5 }}
+                        >
+                          باز کردن و امضای شکست
+                        </Button>
+                      </Stack>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Card>
+          )}
+
           {samples.length === 0 ? (
             <Card sx={{ p: 3, textAlign: 'center', borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}` }}>
               <Typography variant="body2" sx={{ color: p.textSecondary }}>

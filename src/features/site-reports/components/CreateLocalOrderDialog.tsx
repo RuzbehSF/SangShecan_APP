@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Collapse from '@mui/material/Collapse';
@@ -23,6 +23,11 @@ import {
 } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionPrimaryButtonSx, precisionSecondaryButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
+import {
+  mapBatchTicketToDispatchedTrucks,
+  mapOrderMixDesignToOrderDraft,
+  type IncomingOcrPayload,
+} from '@/features/document-ocr';
 import { siteReportsApi } from '../api/siteReportsApi';
 import type { DispatchedTruckSummary, SiteAssignment } from '../types';
 import { calculateVolumeBalance, parseTargetStrengthMpa } from '../utils/qcCalculations';
@@ -44,9 +49,17 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onCreated: (assignment: SiteAssignment) => void;
+  incomingOcr?: IncomingOcrPayload | null;
+  onIncomingOcrConsumed?: (token: string) => void;
 }
 
-export function CreateLocalOrderDialog({ open, onClose, onCreated }: Props) {
+export function CreateLocalOrderDialog({
+  open,
+  onClose,
+  onCreated,
+  incomingOcr,
+  onIncomingOcrConsumed,
+}: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
 
@@ -71,6 +84,63 @@ export function CreateLocalOrderDialog({ open, onClose, onCreated }: Props) {
     { plateNumber: '', driverName: '', plannedVolumeM3: '8' },
   ]);
   const [saving, setSaving] = useState(false);
+  const consumedTokenRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !incomingOcr) return;
+    if (consumedTokenRef.current === incomingOcr.token) return;
+
+    if (incomingOcr.validated.docType === 'ORDER_MIX_DESIGN') {
+      consumedTokenRef.current = incomingOcr.token;
+      const draft = mapOrderMixDesignToOrderDraft(incomingOcr.validated);
+      if (draft.customerName) setCustomerName(draft.customerName);
+      if (draft.projectName || draft.destinationTitle) {
+        setDestinationAddress(draft.projectName || draft.destinationTitle || '');
+      }
+      if (draft.concreteGrade && CONCRETE_GRADES.includes(draft.concreteGrade.toUpperCase())) {
+        setConcreteGrade(draft.concreteGrade.toUpperCase());
+      }
+      if (draft.slumpMm != null) setSlumpMm(String(draft.slumpMm));
+      if (draft.volumeM3 != null) setVolumeM3(String(draft.volumeM3));
+      if (draft.maxAggregateSizeMm != null) setMaxAggregateSizeMm(String(draft.maxAggregateSizeMm));
+      if (draft.mixDesignCode) setMixDesignCode(draft.mixDesignCode);
+      if (draft.mixDesignPaper?.cementKgM3 != null) {
+        setCementKgM3(String(draft.mixDesignPaper.cementKgM3));
+      }
+      if (draft.mixDesignPaper?.waterCementRatio) {
+        setWaterCementRatio(draft.mixDesignPaper.waterCementRatio);
+      }
+      if (
+        draft.mixDesignCode ||
+        draft.mixDesignPaper?.cementKgM3 != null ||
+        draft.mixDesignPaper?.waterCementRatio
+      ) {
+        setShowAdvanced(true);
+      }
+      toast.success('اطلاعات سفارش و طرح اختلاط در فرم بارگذاری شد');
+      onIncomingOcrConsumed?.(incomingOcr.token);
+      return;
+    }
+
+    if (incomingOcr.validated.docType === 'BATCH_TICKET_TRUCKS') {
+      consumedTokenRef.current = incomingOcr.token;
+      const mappedTrucks = mapBatchTicketToDispatchedTrucks(incomingOcr.validated);
+      const nextRows: TruckDraft[] = mappedTrucks.map((t) => ({
+        plateNumber: t.plateNumber,
+        driverName: t.driverName ?? '',
+        plannedVolumeM3: t.plannedVolumeM3 != null ? String(t.plannedVolumeM3) : '8',
+      }));
+      if (nextRows.length > 0) {
+        setTrucks((prev) => {
+          const nonEmpty = prev.filter((r) => r.plateNumber.trim().length > 0);
+          return nonEmpty.length > 0 ? [...nonEmpty, ...nextRows] : nextRows;
+        });
+        setShowAdvanced(true);
+        toast.success(`${toPersianNumber(nextRows.length)} تراک از قبض بچینگ به فرم اضافه شد`);
+      }
+      onIncomingOcrConsumed?.(incomingOcr.token);
+    }
+  }, [open, incomingOcr, onIncomingOcrConsumed]);
 
   const parsedTrucks: DispatchedTruckSummary[] = useMemo(
     () =>

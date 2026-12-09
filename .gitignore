@@ -3,6 +3,7 @@ dist
 dist-ssr
 *.local
 src-tauri/target
+.wrangler
 src-tauri/gen/*
 !src-tauri/gen/android/
 src-tauri/gen/android/*
