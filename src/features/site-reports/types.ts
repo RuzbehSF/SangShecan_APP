@@ -1,3 +1,10 @@
+export interface DigitalSignatureRecord {
+  signerName: string;
+  dataUrl: string;
+  signedAt: string;
+  stageLabel?: string | null;
+}
+
 export interface MixDesignPaperSpec {
   code?: string | null;
   cementKgM3?: number | null;
@@ -18,6 +25,7 @@ export interface PrePourChecklist {
   plannedSampleGroups?: number;
   plannedMoldCount?: number;
   departedAt?: string | null;
+  signature?: DigitalSignatureRecord | null;
   // شرایط پروژه و توافق با نماینده (بند ۲)
   sectionType?: string;
   pumpLineLengthMeters?: number;
@@ -196,6 +204,7 @@ export interface TruckCheck {
   concreteType?: string | null;
   confirmedSampleGroups?: number | null;
   confirmedMoldCount?: number | null;
+  signature?: DigitalSignatureRecord | null;
   orderSummary?: {
     id: string;
     orderNumber?: string;
@@ -232,6 +241,7 @@ export interface SampleBreakTest {
     loadKn?: number | null;
     strengthMpa: number;
   }>;
+  signature?: DigitalSignatureRecord | null;
 }
 
 export interface SiteSample {
@@ -252,6 +262,7 @@ export interface SiteSample {
   collectedAt?: string | null;
   photos: string[];
   notes?: string | null;
+  signature?: DigitalSignatureRecord | null;
   sampledByUserId?: string;
   sampledByName?: string | null;
   sampledAt?: string;
@@ -291,6 +302,7 @@ export interface SiteReport {
   reportedByName?: string | null;
   reportedAt?: string;
   isOfflineUnsent?: boolean;
+  signature?: DigitalSignatureRecord | null;
   order?: {
     id: string;
     orderNumber?: string;

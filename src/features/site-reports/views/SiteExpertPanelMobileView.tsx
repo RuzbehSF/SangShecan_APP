@@ -758,7 +758,7 @@ export function SiteExpertPanelMobileView() {
           onTouchStart={(e) => {
             if (e.touches.length !== 1) return;
             const tag = (e.target as HTMLElement | null)?.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'CANVAS') return;
             swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
           }}
           onTouchEnd={(e) => {

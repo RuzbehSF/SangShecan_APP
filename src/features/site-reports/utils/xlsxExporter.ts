@@ -1,6 +1,6 @@
 import { displayDate, displayDateTime } from '@/features/orders/utils/display';
 import { pumpTypeLabel } from '@/features/orders/constants/pump-types';
-import type { SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
+import type { DigitalSignatureRecord, SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
 import {
   calculateSuggestedSampling,
   calculateVolumeBalance,
@@ -34,6 +34,10 @@ interface SheetDef {
 }
 
 const encoder = new TextEncoder();
+
+function formatSigCell(sig?: DigitalSignatureRecord | null): string {
+  return sig ? `${sig.signerName} (${displayDateTime(sig.signedAt)})` : 'امضانشده';
+}
 
 function escapeXml(raw: unknown): string {
   const s = String(raw ?? '');
@@ -398,6 +402,13 @@ function buildDispatchSheet(payload: ReportExportPayload): SheetDef {
     ]);
   });
 
+  rows.push([
+    { value: 'امضای دیجیتال اعزام', tone: 'header' },
+    { value: assignment.checklistPrePour?.signature?.signerName || 'امضانشده', tone: assignment.checklistPrePour?.signature ? 'pass' : 'warn' },
+    { value: 'تاریخ و ساعت امضا', tone: 'header' },
+    { value: assignment.checklistPrePour?.signature ? displayDateTime(assignment.checklistPrePour.signature.signedAt) : '—', tone: 'data' },
+  ]);
+
   return {
     name: 'سفارش و اعزام',
     colWidths: [24, 32, 28, 24],
@@ -418,6 +429,7 @@ function buildPourSheet(payload: ReportExportPayload): SheetDef {
       { value: '', tone: 'title' },
       { value: '', tone: 'title' },
       { value: '', tone: 'title' },
+      { value: '', tone: 'title' },
     ],
     [
       { value: 'ردیف', tone: 'header' },
@@ -427,6 +439,7 @@ function buildPourSheet(payload: ReportExportPayload): SheetDef {
       { value: 'اسلامپ (mm)', tone: 'header' },
       { value: 'تعداد نمونه', tone: 'header' },
       { value: 'وضعیت پذیرش', tone: 'header' },
+      { value: 'امضای دیجیتال', tone: 'header' },
     ],
   ];
 
@@ -434,6 +447,7 @@ function buildPourSheet(payload: ReportExportPayload): SheetDef {
     rows.push([
       { value: '—', tone: 'data' },
       { value: 'هنوز ترددی ثبت نشده است', tone: 'data' },
+      { value: '—', tone: 'data' },
       { value: '—', tone: 'data' },
       { value: '—', tone: 'data' },
       { value: '—', tone: 'data' },
@@ -451,15 +465,16 @@ function buildPourSheet(payload: ReportExportPayload): SheetDef {
         { value: tc.slumpMm, tone },
         { value: tc.confirmedMoldCount ?? '—', tone },
         { value: tc.isRejected ? 'رد شده' : 'تأیید ✓', tone: tc.isRejected ? 'warn' : 'pass' },
+        { value: formatSigCell(tc.signature), tone: tc.signature ? 'pass' : tone },
       ]);
     });
   }
 
   return {
     name: 'کنترل کارگاه',
-    colWidths: [10, 22, 16, 16, 16, 16, 18],
+    colWidths: [10, 22, 16, 16, 16, 16, 18, 30],
     rows,
-    merges: [{ sRow: 0, sCol: 0, eRow: 0, eCol: 6 }],
+    merges: [{ sRow: 0, sCol: 0, eRow: 0, eCol: 7 }],
   };
 }
 
@@ -475,6 +490,7 @@ function buildSamplingSheet(payload: ReportExportPayload): SheetDef {
       { value: '', tone: 'title' },
       { value: '', tone: 'title' },
       { value: '', tone: 'title' },
+      { value: '', tone: 'title' },
     ],
     [
       { value: 'کد نمونه', tone: 'header' },
@@ -484,6 +500,7 @@ function buildSamplingSheet(payload: ReportExportPayload): SheetDef {
       { value: 'دمای هوا (°C)', tone: 'header' },
       { value: 'زمان نمونه‌گیری', tone: 'header' },
       { value: 'وضعیت تحویل', tone: 'header' },
+      { value: 'امضای دیجیتال', tone: 'header' },
     ],
   ];
 
@@ -493,6 +510,7 @@ function buildSamplingSheet(payload: ReportExportPayload): SheetDef {
       { value: 'نمونه‌ای ثبت نشده است', tone: 'data' },
       { value: '—', tone: 'data' },
       { value: 0, tone: 'data' },
+      { value: '—', tone: 'data' },
       { value: '—', tone: 'data' },
       { value: '—', tone: 'data' },
       { value: '—', tone: 'data' },
@@ -515,15 +533,16 @@ function buildSamplingSheet(payload: ReportExportPayload): SheetDef {
         { value: smp.ambientTempC ?? '—', tone },
         { value: displayDateTime(smp.sampledAt), tone },
         { value: custodyLabel, tone: smp.custodyStatus === 'AT_SITE' ? 'warn' : 'pass' },
+        { value: formatSigCell(smp.signature), tone: smp.signature ? 'pass' : tone },
       ]);
     });
   }
 
   return {
     name: 'نمونه‌برداری',
-    colWidths: [18, 22, 22, 14, 16, 22, 20],
+    colWidths: [18, 22, 22, 14, 16, 22, 20, 30],
     rows,
-    merges: [{ sRow: 0, sCol: 0, eRow: 0, eCol: 6 }],
+    merges: [{ sRow: 0, sCol: 0, eRow: 0, eCol: 7 }],
   };
 }
 
@@ -544,6 +563,7 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
       { value: '', tone: 'title' },
       { value: '', tone: 'title' },
       { value: '', tone: 'title' },
+      { value: '', tone: 'title' },
     ],
     [
       { value: 'کد نمونه', tone: 'header' },
@@ -553,6 +573,7 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
       { value: 'مقاومت فشاری (MPa)', tone: 'header' },
       { value: `مقاومت هدف (${targetMpa ?? '—'} MPa)`, tone: 'header' },
       { value: 'ارزیابی', tone: 'header' },
+      { value: 'امضای دیجیتال', tone: 'header' },
     ],
   ];
 
@@ -563,6 +584,7 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
     loadKn: number | string;
     strengthMpa: number;
     passed?: boolean;
+    signature?: DigitalSignatureRecord | null;
   }> = [];
 
   samples.forEach((smp) => {
@@ -575,6 +597,7 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
         loadKn: bt.breakingLoadKn ?? '—',
         strengthMpa: bt.compressiveStrengthMpa,
         passed: bt.passed,
+        signature: bt.signature,
       });
     });
   });
@@ -588,6 +611,7 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
       { value: 0, tone: 'data' },
       { value: targetMpa ?? '—', tone: 'data' },
       { value: 'در انتظار آزمایش', tone: 'warn' },
+      { value: '—', tone: 'data' },
     ]);
   } else {
     const startRow = rows.length + 1;
@@ -601,6 +625,7 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
         { value: br.strengthMpa, tone },
         { value: targetMpa ?? '—', tone },
         { value: br.passed === false ? 'مردود ✗' : 'قبول ✓', tone: br.passed === false ? 'warn' : 'pass' },
+        { value: formatSigCell(br.signature), tone: br.signature ? 'pass' : tone },
       ]);
     });
     const endRow = rows.length;
@@ -612,14 +637,20 @@ function buildStrengthSheet(payload: ReportExportPayload): SheetDef {
       { value: 0, formula: `AVERAGE(E${startRow}:E${endRow})`, tone: 'total' },
       { value: targetMpa ?? '—', tone: 'total' },
       { value: `${breakRows.length} نوبت`, tone: 'total' },
+      {
+        value: payload.reports[0]?.signature
+          ? `گزارش نهایی: ${payload.reports[0].signature.signerName}`
+          : '—',
+        tone: 'total',
+      },
     ]);
   }
 
   return {
     name: 'مقاومت فشاری',
-    colWidths: [18, 14, 18, 18, 22, 22, 18],
+    colWidths: [18, 14, 18, 18, 22, 22, 18, 30],
     rows,
-    merges: [{ sRow: 0, sCol: 0, eRow: 0, eCol: 6 }],
+    merges: [{ sRow: 0, sCol: 0, eRow: 0, eCol: 7 }],
   };
 }
 

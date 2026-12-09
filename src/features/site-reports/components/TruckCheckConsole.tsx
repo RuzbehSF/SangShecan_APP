@@ -20,7 +20,8 @@ import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import { DispatchedTruckSummary, SiteOrderSummary, TruckCheck } from '../types';
+import { DigitalSignatureRecord, DispatchedTruckSummary, SiteOrderSummary, TruckCheck } from '../types';
+import { SignaturePadModal } from './SignaturePadModal';
 import { WatermarkCameraModal } from './WatermarkCameraModal';
 
 interface Props {
@@ -74,6 +75,7 @@ export function TruckCheckConsole({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pendingCheck, setPendingCheck] = useState<TruckCheck | null>(null);
 
   const isSlumpOutOfRange = finalSlumpMm < 60 || finalSlumpMm > 180;
   const isWaterAlert = Number(waterAddedLiters) > 0;
@@ -91,45 +93,51 @@ export function TruckCheckConsole({
       return;
     }
 
+    const payload: TruckCheck = {
+      orderId,
+      siteAssignmentId: assignmentId || null,
+      plateNumber: plateNumber.trim(),
+      slumpMm: Number(finalSlumpMm),
+      temperatureC: Number(temperatureC),
+      ambientTempC: Number(ambientTempC),
+      concreteType: orderSummary?.concreteGrade || orderSummary?.concreteType || null,
+      confirmedSampleGroups: Number(confirmedSampleGroups) || suggestedSampleGroups,
+      confirmedMoldCount: Number(confirmedMoldCount) || suggestedMoldCount,
+      additiveCode: additiveCode.trim() || null,
+      additiveAmountLiters: additiveAmountLiters ? Number(additiveAmountLiters) : null,
+      waterAddedLiters: Number(waterAddedLiters) || 0,
+      isRejected,
+      rejectionReason: isRejected ? rejectionReason.trim() : null,
+      photos,
+      notes: notes.trim() || null,
+      details: {
+        initialSlumpMm: Number(initialSlumpMm),
+        finalSlumpMm: Number(finalSlumpMm),
+        additiveLocation,
+        ...(isWaterAlert
+          ? {
+              waterLocation,
+              waterAddedBy,
+            }
+          : {}),
+        clientSuppliedAdditive,
+        witnessSampleTakenBeforeAddition: clientSuppliedAdditive
+          ? witnessSampleTakenBeforeAddition
+          : false,
+        operatorFaultNote: operatorFaultNote.trim() || null,
+      },
+    };
+    setPendingCheck(payload);
+  };
+
+  const handleConfirmSignedCheck = async (signature: DigitalSignatureRecord) => {
+    if (!pendingCheck) return;
     setSaving(true);
     try {
-      const payload: TruckCheck = {
-        orderId,
-        siteAssignmentId: assignmentId || null,
-        plateNumber: plateNumber.trim(),
-        slumpMm: Number(finalSlumpMm),
-        temperatureC: Number(temperatureC),
-        ambientTempC: Number(ambientTempC),
-        concreteType: orderSummary?.concreteGrade || orderSummary?.concreteType || null,
-        confirmedSampleGroups: Number(confirmedSampleGroups) || suggestedSampleGroups,
-        confirmedMoldCount: Number(confirmedMoldCount) || suggestedMoldCount,
-        additiveCode: additiveCode.trim() || null,
-        additiveAmountLiters: additiveAmountLiters ? Number(additiveAmountLiters) : null,
-        waterAddedLiters: Number(waterAddedLiters) || 0,
-        isRejected,
-        rejectionReason: isRejected ? rejectionReason.trim() : null,
-        photos,
-        notes: notes.trim() || null,
-        details: {
-          initialSlumpMm: Number(initialSlumpMm),
-          finalSlumpMm: Number(finalSlumpMm),
-          additiveLocation,
-          ...(isWaterAlert
-            ? {
-                waterLocation,
-                waterAddedBy,
-              }
-            : {}),
-          clientSuppliedAdditive,
-          witnessSampleTakenBeforeAddition: clientSuppliedAdditive
-            ? witnessSampleTakenBeforeAddition
-            : false,
-          operatorFaultNote: operatorFaultNote.trim() || null,
-        },
-      };
-
-      await onSaved(payload);
-      setLastSavedPlate(payload.plateNumber);
+      const payloadWithSig: TruckCheck = { ...pendingCheck, signature };
+      await onSaved(payloadWithSig);
+      setLastSavedPlate(payloadWithSig.plateNumber);
+      setPendingCheck(null);
 
       setPlateNumber('');
       setInitialSlumpMm(targetSlumpMm ?? 100);
@@ -150,6 +158,7 @@ export function TruckCheckConsole({
       setNotes('');
     } catch (err) {
       setFormError(getApiErrorMessage(err, 'خطا در ثبت کنترل تراک'));
+      setPendingCheck(null);
     } finally {
       setSaving(false);
     }
@@ -574,6 +583,15 @@ export function TruckCheckConsole({
         onCapture={(dataUrl) => setPhotos((prev) => [...prev, dataUrl])}
       />
 
+      <SignaturePadModal
+        open={Boolean(pendingCheck)}
+        title={`امضای کنترل تراک ${toPersianNumber(pendingCheck?.plateNumber || '')}`}
+        stageLabel="کنترل تراک و بتن‌ریزی"
+        saving={saving}
+        onClose={() => setPendingCheck(null)}
+        onConfirm={handleConfirmSignedCheck}
+      />
+
       {recentChecks.length > 0 && (
         <Card sx={{ borderRadius: '12px', bgcolor: p.surface, border: `1px solid ${p.border}`, boxShadow: p.cardShadow }}>
           <CardContent sx={{ p: 2.5 }}>
@@ -605,6 +623,9 @@ export function TruckCheckConsole({
                       )}
                       {tc.isRejected && (
                         <PrecisionStatusPill label="مردود" tone="danger" isDark={isDark} />
+                      )}
+                      {tc.signature && (
+                        <PrecisionStatusPill label="امضاشده" tone="success" isDark={isDark} dense />
                       )}
                       {tc.details?.clientSuppliedAdditive && (
                         <PrecisionStatusPill label="استاندارد ۶۰۴۴" tone="warning" isDark={isDark} hideDot />

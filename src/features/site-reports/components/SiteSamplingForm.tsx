@@ -25,7 +25,8 @@ import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import { DispatchedTruckSummary, SampleBreakTest, SiteSample } from '../types';
+import { DigitalSignatureRecord, DispatchedTruckSummary, SampleBreakTest, SiteSample } from '../types';
+import { SignaturePadModal } from './SignaturePadModal';
 import { WatermarkCameraModal } from './WatermarkCameraModal';
 
 interface Props {
@@ -83,6 +84,7 @@ export function SiteSamplingForm({
   const [breakPassed, setBreakPassed] = useState<boolean>(true);
   const [breakNotes, setBreakNotes] = useState<string>('');
   const [savingBreak, setSavingBreak] = useState<boolean>(false);
+  const [pendingSample, setPendingSample] = useState<SiteSample | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,40 +103,46 @@ export function SiteSamplingForm({
       return;
     }
 
+    const payload: SiteSample = {
+      orderId,
+      siteAssignmentId: assignmentId || null,
+      sampleCode: sampleCode.trim(),
+      plateNumber: plateNumber.trim(),
+      cubeCount: Number(cubeCount),
+      specimenShape,
+      dimensionsMm: specimenShape === 'CYLINDER' ? '150x300' : '150x150x150',
+      plannedAgeDays: [3, 7, 28],
+      custodyStatus: 'AT_SITE',
+      ambientTempC: Number(ambientTempC),
+      weatherCondition: weatherCondition.trim() || null,
+      locationName: locationName.trim() || null,
+      photos,
+      notes: notes.trim() || null,
+      details: {
+        withSupervisionLab,
+        placedOnLevelSurface,
+        protectedUnderNylon,
+        isPreAdditionWitnessSample,
+        supervisionLabErrorObserved,
+        supervisionLabErrorNotifiedRep: supervisionLabErrorObserved
+          ? supervisionLabErrorNotifiedRep
+          : false,
+        supervisionLabErrorNote: supervisionLabErrorObserved
+          ? supervisionLabErrorNote.trim()
+          : null,
+      },
+    };
+    setPendingSample(payload);
+  };
+
+  const handleConfirmSignedSample = async (signature: DigitalSignatureRecord) => {
+    if (!pendingSample) return;
     setSaving(true);
     try {
-      const payload: SiteSample = {
-        orderId,
-        siteAssignmentId: assignmentId || null,
-        sampleCode: sampleCode.trim(),
-        plateNumber: plateNumber.trim(),
-        cubeCount: Number(cubeCount),
-        specimenShape,
-        dimensionsMm: specimenShape === 'CYLINDER' ? '150x300' : '150x150x150',
-        plannedAgeDays: [3, 7, 28],
-        custodyStatus: 'AT_SITE',
-        ambientTempC: Number(ambientTempC),
-        weatherCondition: weatherCondition.trim() || null,
-        locationName: locationName.trim() || null,
-        photos,
-        notes: notes.trim() || null,
-        details: {
-          withSupervisionLab,
-          placedOnLevelSurface,
-          protectedUnderNylon,
-          isPreAdditionWitnessSample,
-          supervisionLabErrorObserved,
-          supervisionLabErrorNotifiedRep: supervisionLabErrorObserved
-            ? supervisionLabErrorNotifiedRep
-            : false,
-          supervisionLabErrorNote: supervisionLabErrorObserved
-            ? supervisionLabErrorNote.trim()
-            : null,
-        },
-      };
-
-      await onSaved(payload);
-      setSubmittedCode(sampleCode);
+      const payloadWithSig: SiteSample = { ...pendingSample, signature };
+      await onSaved(payloadWithSig);
+      setSubmittedCode(payloadWithSig.sampleCode);
+      setPendingSample(null);
 
       setSampleCode(`SMP-${Math.floor(1000 + Math.random() * 9000)}`);
       setIsPreAdditionWitnessSample(false);
@@ -145,6 +153,7 @@ export function SiteSamplingForm({
       setNotes('');
     } catch (err) {
       setFormError(getApiErrorMessage(err, 'خطا در ثبت نمونه‌گیری'));
+      setPendingSample(null);
     } finally {
       setSaving(false);
     }
@@ -479,6 +488,15 @@ export function SiteSamplingForm({
         onCapture={(dataUrl) => setPhotos((prev) => [...prev, dataUrl])}
       />
 
+      <SignaturePadModal
+        open={Boolean(pendingSample)}
+        title={`امضای نمونه‌گیری ${toPersianNumber(pendingSample?.sampleCode || '')}`}
+        stageLabel="نمونه‌گیری کارگاه"
+        saving={saving}
+        onClose={() => setPendingSample(null)}
+        onConfirm={handleConfirmSignedSample}
+      />
+
       {recentSamples.length > 0 && (
         <Card sx={{ borderRadius: '12px', bgcolor: p.surface, border: `1px solid ${p.border}`, boxShadow: p.cardShadow }}>
           <CardContent sx={{ p: 2.5 }}>
@@ -511,6 +529,9 @@ export function SiteSamplingForm({
                         )}
                         {s.details?.supervisionLabErrorObserved && (
                           <PrecisionStatusPill label="خطای نظارت" tone="danger" isDark={isDark} />
+                        )}
+                        {s.signature && (
+                          <PrecisionStatusPill label="امضاشده" tone="success" isDark={isDark} dense />
                         )}
                       </Stack>
                       <Typography variant="caption" color="text.secondary">

@@ -17,7 +17,8 @@ import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { sanitizePersianNumericInput, toPersianNumber } from '@/lib/utils/persian-utils';
 import { getPrecisionPalette, precisionPrimaryButtonSx } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import { SiteReport } from '../types';
+import { DigitalSignatureRecord, SiteReport } from '../types';
+import { SignaturePadModal } from './SignaturePadModal';
 import { WatermarkCameraModal } from './WatermarkCameraModal';
 
 interface Props {
@@ -48,6 +49,7 @@ export function SiteFinalReportForm({
   const [saving, setSaving] = useState(false);
   const [completed, setCompleted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pendingReport, setPendingReport] = useState<SiteReport | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,29 +60,35 @@ export function SiteFinalReportForm({
       return;
     }
 
+    const payload: SiteReport = {
+      orderId,
+      siteAssignmentId: assignmentId || null,
+      deliveredVolumeM3: Number(deliveredVolumeM3),
+      additivesUsed: additiveCode.trim()
+        ? [{ code: additiveCode.trim(), amount: Number(additiveAmount) || 0, unit: 'liter' }]
+        : [],
+      emptyCylindersCount: Number(emptyCylindersCount) || 0,
+      reportText: reportText.trim(),
+      mediaUrls,
+      details: {
+        curingExplained,
+        supervisionErrorsSummary: supervisionErrorsSummary.trim() || null,
+        personnelFaultsSummary: personnelFaultsSummary.trim() || null,
+      },
+    };
+    setPendingReport(payload);
+  };
+
+  const handleConfirmSignedReport = async (signature: DigitalSignatureRecord) => {
+    if (!pendingReport) return;
     setSaving(true);
     try {
-      const payload: SiteReport = {
-        orderId,
-        siteAssignmentId: assignmentId || null,
-        deliveredVolumeM3: Number(deliveredVolumeM3),
-        additivesUsed: additiveCode.trim()
-          ? [{ code: additiveCode.trim(), amount: Number(additiveAmount) || 0, unit: 'liter' }]
-          : [],
-        emptyCylindersCount: Number(emptyCylindersCount) || 0,
-        reportText: reportText.trim(),
-        mediaUrls,
-        details: {
-          curingExplained,
-          supervisionErrorsSummary: supervisionErrorsSummary.trim() || null,
-          personnelFaultsSummary: personnelFaultsSummary.trim() || null,
-        },
-      };
-
-      await onSaved(payload);
+      await onSaved({ ...pendingReport, signature });
+      setPendingReport(null);
       setCompleted(true);
     } catch (err) {
       setFormError(getApiErrorMessage(err, 'خطا در ثبت گزارش نهایی'));
+      setPendingReport(null);
     } finally {
       setSaving(false);
     }
@@ -251,6 +259,15 @@ export function SiteFinalReportForm({
               { url: dataUrl, type: 'photo', timestamp: new Date().toISOString() },
             ])
           }
+        />
+
+        <SignaturePadModal
+          open={Boolean(pendingReport)}
+          title="امضای گزارش نهایی کارگاه"
+          stageLabel="گزارش نهایی"
+          saving={saving}
+          onClose={() => setPendingReport(null)}
+          onConfirm={handleConfirmSignedReport}
         />
       </Card>
 

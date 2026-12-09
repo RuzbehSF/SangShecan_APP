@@ -53,6 +53,7 @@ function ThemedApp() {
     const onTouchStart = (e: TouchEvent) => {
       if (window.innerWidth > 600 || e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
+      if (target?.tagName === 'CANVAS') return;
       const paper = target?.closest('.MuiDialog-paper') as HTMLElement | null;
       if (!paper) return;
       const content = paper.querySelector('.MuiDialogContent-root') as HTMLElement | null;

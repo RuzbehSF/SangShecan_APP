@@ -7,7 +7,19 @@ import {
   DEFAULT_DISPATCH_TOOLS,
   parseTargetStrengthMpa,
 } from './qcCalculations';
+import type { DigitalSignatureRecord } from '../types';
 import type { ReportExportPayload, ReportExportStage } from './xlsxExporter';
+
+function formatSigStamp(sig?: DigitalSignatureRecord | null): string {
+  if (!sig) return '';
+  const hasImg = typeof sig.dataUrl === 'string' && sig.dataUrl.startsWith('data:image/');
+  return `
+    <div class="stage-sign">
+      ${hasImg ? `<img class="sign-thumb" src="${esc(sig.dataUrl)}" alt="امضا" />` : ''}
+      <span>امضای دیجیتال: <strong>${esc(sig.signerName)}</strong> (${esc(displayDateTime(sig.signedAt))})</span>
+    </div>
+  `;
+}
 
 function esc(value: unknown): string {
   return String(value ?? '')
@@ -94,6 +106,7 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
             return `<div class="tool-item ${ok ? 'ok' : ''}">${ok ? '☑' : '☐'} ${esc(tool.label)}</div>`;
           }).join('')}
         </div>
+        ${formatSigStamp(assignment.checklistPrePour?.signature)}
       </section>
     `
     : '';
@@ -103,11 +116,11 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
       <section class="sec">
         <h2>۲. کنترل کیفیت حین بتن‌ریزی و تراک‌ها</h2>
         <table>
-          <thead><tr><th>#</th><th>پلاک تراک</th><th>دمای هوا</th><th>دمای بتن</th><th>اسلامپ</th><th>تعداد نمونه</th><th>وضعیت</th></tr></thead>
+          <thead><tr><th>#</th><th>پلاک تراک</th><th>دمای هوا</th><th>دمای بتن</th><th>اسلامپ</th><th>تعداد نمونه</th><th>وضعیت</th><th>امضا</th></tr></thead>
           <tbody>
             ${
               truckChecks.length === 0
-                ? '<tr><td colspan="7" class="empty">ترددی ثبت نشده است</td></tr>'
+                ? '<tr><td colspan="8" class="empty">ترددی ثبت نشده است</td></tr>'
                 : truckChecks
                     .map(
                       (tc, i) => `
@@ -119,12 +132,14 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
                           <td>${toPersianNumber(tc.slumpMm)} mm</td>
                           <td>${tc.confirmedMoldCount != null ? `${toPersianNumber(tc.confirmedMoldCount)} قالب` : '—'}</td>
                           <td><span class="pill ${tc.isRejected ? 'fail' : 'pass'}">${tc.isRejected ? 'رد شده' : 'تأیید'}</span></td>
+                          <td>${tc.signature ? esc(tc.signature.signerName) : '—'}</td>
                         </tr>`,
                     )
                     .join('')
             }
           </tbody>
         </table>
+        ${formatSigStamp(truckChecks.find((tc) => Boolean(tc.signature))?.signature)}
       </section>
     `
     : '';
@@ -134,11 +149,11 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
       <section class="sec">
         <h2>۳. شناسنامه نمونه‌برداری</h2>
         <table>
-          <thead><tr><th>کد نمونه</th><th>پلاک</th><th>نوع قالب</th><th>تعداد</th><th>دمای هوا</th><th>زمان ثبت</th><th>وضعیت</th></tr></thead>
+          <thead><tr><th>کد نمونه</th><th>پلاک</th><th>نوع قالب</th><th>تعداد</th><th>دمای هوا</th><th>زمان ثبت</th><th>وضعیت</th><th>امضا</th></tr></thead>
           <tbody>
             ${
               samples.length === 0
-                ? '<tr><td colspan="7" class="empty">نمونه‌ای ثبت نشده است</td></tr>'
+                ? '<tr><td colspan="8" class="empty">نمونه‌ای ثبت نشده است</td></tr>'
                 : samples
                     .map((smp) => {
                       const shape = smp.specimenShape === 'CYLINDER' ? 'استوانه‌ای (۱۵×۳۰)' : 'مکعبی (۱۵×۱۵)';
@@ -157,12 +172,14 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
                           <td>${smp.ambientTempC != null ? `${toPersianNumber(smp.ambientTempC)} °C` : '—'}</td>
                           <td>${esc(displayDateTime(smp.sampledAt))}</td>
                           <td>${custody}</td>
+                          <td>${smp.signature ? esc(smp.signature.signerName) : '—'}</td>
                         </tr>`;
                     })
                     .join('')
             }
           </tbody>
         </table>
+        ${formatSigStamp(samples.find((smp) => Boolean(smp.signature))?.signature)}
       </section>
     `
     : '';
@@ -176,11 +193,11 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
       <section class="sec">
         <h2>۴. نتایج آزمایش مقاومت فشاری (۳، ۷ و ۲۸ روزه)</h2>
         <table>
-          <thead><tr><th>کد نمونه</th><th>سن (روز)</th><th>قالب</th><th>نیرو (kN)</th><th>مقاومت (MPa)</th><th>هدف (${targetMpa ? toPersianNumber(targetMpa) : '—'})</th><th>نتیجه</th></tr></thead>
+          <thead><tr><th>کد نمونه</th><th>سن (روز)</th><th>قالب</th><th>نیرو (kN)</th><th>مقاومت (MPa)</th><th>هدف (${targetMpa ? toPersianNumber(targetMpa) : '—'})</th><th>نتیجه</th><th>امضا</th></tr></thead>
           <tbody>
             ${
               breakRows.length === 0
-                ? '<tr><td colspan="7" class="empty">نتیجه شکستی ثبت نشده است</td></tr>'
+                ? '<tr><td colspan="8" class="empty">نتیجه شکستی ثبت نشده است</td></tr>'
                 : breakRows
                     .map(
                       ({ smp, bt }) => `
@@ -192,20 +209,40 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
                           <td><strong>${toPersianNumber(bt.compressiveStrengthMpa)} MPa</strong></td>
                           <td>${targetMpa ? `${toPersianNumber(targetMpa)} MPa` : '—'}</td>
                           <td><span class="pill ${bt.passed === false ? 'fail' : 'pass'}">${bt.passed === false ? 'نیاز به بررسی' : 'قبول'}</span></td>
+                          <td>${bt.signature ? esc(bt.signature.signerName) : '—'}</td>
                         </tr>`,
                     )
                     .join('')
             }
           </tbody>
         </table>
+        ${formatSigStamp(breakRows.find(({ bt }) => Boolean(bt.signature))?.bt.signature)}
         ${
           reports.length > 0
-            ? `<div class="note-box"><strong>جمع‌بندی گزارش نهایی کارگاه:</strong> ${esc(reports[0].reportText)}</div>`
+            ? `<div class="note-box"><strong>جمع‌بندی گزارش نهایی کارگاه:</strong> ${esc(reports[0].reportText)}${formatSigStamp(reports[0].signature)}</div>`
             : ''
         }
       </section>
     `
     : '';
+
+  const primarySignature: DigitalSignatureRecord | null | undefined =
+    stage === 'dispatch'
+      ? assignment.checklistPrePour?.signature
+      : stage === 'pour'
+        ? truckChecks.find((tc) => Boolean(tc.signature))?.signature
+        : stage === 'sampling'
+          ? samples.find((smp) => Boolean(smp.signature))?.signature
+          : stage === 'strength'
+            ? breakRows.find(({ bt }) => Boolean(bt.signature))?.bt.signature ?? reports[0]?.signature
+            : reports[0]?.signature ??
+              breakRows.find(({ bt }) => Boolean(bt.signature))?.bt.signature ??
+              samples.find((smp) => Boolean(smp.signature))?.signature ??
+              truckChecks.find((tc) => Boolean(tc.signature))?.signature ??
+              assignment.checklistPrePour?.signature;
+
+  const hasFooterSignatureImg =
+    typeof primarySignature?.dataUrl === 'string' && primarySignature.dataUrl.startsWith('data:image/');
 
   return `
     <div class="orbit-a4-sheet" dir="rtl">
@@ -223,7 +260,22 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
       ${samplingSection}
       ${strengthSection}
       <footer class="sign-footer">
-        <div><span>تنظیم و کنترل میدانی:</span><div class="sign-line">کارشناس آزمایشگاه بتن</div></div>
+        <div>
+          <span>تنظیم و کنترل میدانی:</span>
+          ${
+            hasFooterSignatureImg
+              ? `<img class="sign-img" src="${esc(primarySignature!.dataUrl)}" alt="امضای کارشناس آزمایشگاه" />`
+              : ''
+          }
+          <div class="${hasFooterSignatureImg ? 'sign-line signed' : 'sign-line'}">
+            کارشناس آزمایشگاه بتن${primarySignature ? ` — ${esc(primarySignature.signerName)}` : ''}
+          </div>
+          ${
+            primarySignature
+              ? `<div class="sign-meta">ثبت امضای دیجیتال: ${esc(displayDateTime(primarySignature.signedAt))}</div>`
+              : ''
+          }
+        </div>
         <div><span>تأیید و نظارت فنی:</span><div class="sign-line">مدیر کنترل کیفیت کارخانه</div></div>
       </footer>
     </div>
@@ -380,5 +432,37 @@ export const PRINTABLE_REPORT_CSS = `
     padding-top: 4px;
     font-weight: 700;
     color: #334155;
+  }
+  .sign-line.signed {
+    margin-top: 6px;
+  }
+  .sign-img {
+    display: block;
+    margin: 8px auto 4px;
+    max-height: 54px;
+    max-width: 180px;
+    object-fit: contain;
+  }
+  .sign-meta {
+    margin-top: 2px;
+    font-size: 9.5px;
+    color: #64748B;
+  }
+  .stage-sign {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: #F8FAFC;
+    border: 1px dashed #CBD5E1;
+    font-size: 10px;
+    color: #334155;
+  }
+  .sign-thumb {
+    max-height: 24px;
+    max-width: 84px;
+    object-fit: contain;
   }
 `;

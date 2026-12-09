@@ -24,7 +24,8 @@ import {
   precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import type { SampleBreakTest, SiteAssignment, SiteSample } from '../types';
+import type { DigitalSignatureRecord, SampleBreakTest, SiteAssignment, SiteSample } from '../types';
+import { SignaturePadModal } from './SignaturePadModal';
 import {
   computeBreakSchedule,
   computeStrengthMpaFromLoad,
@@ -76,6 +77,10 @@ export function LabTestingConsole({
   ]);
   const [notes, setNotes] = useState('');
   const [savingBreak, setSavingBreak] = useState(false);
+  const [pendingBreakPayload, setPendingBreakPayload] = useState<{
+    sampleId: string;
+    payload: Omit<SampleBreakTest, 'id' | 'testedAt'>;
+  } | null>(null);
 
   const assignmentByOrderId = useMemo(() => {
     const map = new Map<string, SiteAssignment>();
@@ -168,9 +173,9 @@ export function LabTestingConsole({
           : meanStrengthMpa >= activeTargetMpa * (breakAgeDays === 3 ? 0.4 : 0.65)
         : true;
 
-    setSavingBreak(true);
-    try {
-      await onRecordBreakTest(breakSample.id, {
+    setPendingBreakPayload({
+      sampleId: breakSample.id,
+      payload: {
         ageDays: breakAgeDays,
         breakingLoadKn: meanLoad,
         compressiveStrengthMpa: meanStrengthMpa,
@@ -186,11 +191,24 @@ export function LabTestingConsole({
           }))
           .filter((sp) => sp.strengthMpa > 0),
         notes: notes.trim() || null,
+      },
+    });
+  };
+
+  const handleConfirmSignedBreak = async (signature: DigitalSignatureRecord) => {
+    if (!pendingBreakPayload) return;
+    setSavingBreak(true);
+    try {
+      await onRecordBreakTest(pendingBreakPayload.sampleId, {
+        ...pendingBreakPayload.payload,
+        signature,
       });
-      toast.success(`نتیجه آزمایش ${toPersianNumber(breakAgeDays)} روزه ثبت شد`);
+      toast.success(`نتیجه آزمایش ${toPersianNumber(pendingBreakPayload.payload.ageDays)} روزه با امضا ثبت شد`);
+      setPendingBreakPayload(null);
       setBreakSample(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'خطا در ثبت نتیجه آزمایش');
+      setPendingBreakPayload(null);
     } finally {
       setSavingBreak(false);
     }
@@ -664,6 +682,15 @@ export function LabTestingConsole({
           </Button>
         </DialogActions>
       </Dialog>
+      <SignaturePadModal
+        open={Boolean(pendingBreakPayload)}
+        title={`امضای نتیجه شکست ${toPersianNumber(pendingBreakPayload?.payload.ageDays ?? breakAgeDays)} روزه`}
+        stageLabel={`شکست ${toPersianNumber(pendingBreakPayload?.payload.ageDays ?? breakAgeDays)} روزه`}
+        defaultSignerName={operatorName}
+        saving={savingBreak}
+        onClose={() => setPendingBreakPayload(null)}
+        onConfirm={handleConfirmSignedBreak}
+      />
     </Stack>
   );
 }

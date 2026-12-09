@@ -20,7 +20,9 @@ import {
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import type { PrePourChecklist, SiteAssignment } from '../types';
 import { calculateSuggestedSampling, DEFAULT_DISPATCH_TOOLS } from '../utils/qcCalculations';
+import type { DigitalSignatureRecord } from '../types';
 import { PrePourChecklistCard } from './PrePourChecklistCard';
+import { SignaturePadModal } from './SignaturePadModal';
 
 interface Props {
   assignment: SiteAssignment;
@@ -40,6 +42,7 @@ export function DispatchEquipmentChecklistCard({
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
   const [showSiteChecks, setShowSiteChecks] = useState(false);
+  const [signOpen, setSignOpen] = useState(false);
 
   const vol = assignment.orderSummary?.volumeM3 ?? null;
   const suggestion = calculateSuggestedSampling(vol);
@@ -228,21 +231,32 @@ export function DispatchEquipmentChecklistCard({
         variant="contained"
         fullWidth
         disabled={saving}
-        onClick={() => {
+        onClick={() => setSignOpen(true)}
+        startIcon={<Iconify icon="ph:check-circle-fill" width={19} />}
+        sx={{ ...precisionPrimaryButtonSx(p), minHeight: 46 }}
+      >
+        {saving ? 'در حال ذخیره...' : 'امضا و شروع ثبت بتن‌ریزی ←'}
+      </Button>
+
+      <SignaturePadModal
+        open={signOpen}
+        title="امضای تأیید ابزار و اعزام"
+        stageLabel="چک‌لیست تجهیزات اعزام"
+        saving={saving}
+        onClose={() => setSignOpen(false)}
+        onConfirm={async (sig: DigitalSignatureRecord) => {
           onChange({
             ...checklist,
             plannedSampleGroups: plannedGroups,
             plannedMoldCount: plannedMolds,
             preparedMoldCount: plannedMolds,
             departedAt: checklist.departedAt || new Date().toISOString(),
+            signature: sig,
           });
-          void onSaveAndContinue();
+          setSignOpen(false);
+          await onSaveAndContinue();
         }}
-        startIcon={<Iconify icon="ph:check-circle-fill" width={19} />}
-        sx={{ ...precisionPrimaryButtonSx(p), minHeight: 46 }}
-      >
-        {saving ? 'در حال ذخیره...' : 'شروع ثبت بتن‌ریزی ←'}
-      </Button>
+      />
     </Stack>
   );
 }
