@@ -119,6 +119,7 @@ export function SiteExpertPanelMobileView() {
   const [siteStep, setSiteStep] = useState<0 | 1 | 2>(0);
   const [samplingInitialPlate, setSamplingInitialPlate] = useState<string>('');
   const [savingChecklist, setSavingChecklist] = useState(false);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [navSlotEl, setNavSlotEl] = useState<HTMLElement | null>(null);
   const localMode = isLocalDemoMode();
@@ -751,7 +752,36 @@ export function SiteExpertPanelMobileView() {
           <CircularProgress />
         </Box>
       ) : (
-        <Box key={activeTab} className="page-enter">
+        <Box
+          key={activeTab}
+          className="page-enter"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+          }}
+          onTouchEnd={(e) => {
+            if (!swipeStartRef.current || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
+            const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
+            swipeStartRef.current = null;
+            if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+            // In RTL: swipe left (dx < 0) = next, swipe right (dx > 0) = previous
+            const dir = dx < 0 ? 1 : -1;
+            if (activeTab === 1 && selectedAssignment) {
+              const nextStep = siteStep + dir;
+              if (nextStep >= 0 && nextStep <= 2) {
+                setSiteStep(nextStep as 0 | 1 | 2);
+                return;
+              }
+            }
+            const nextTab = activeTab + dir;
+            if (nextTab >= 0 && nextTab <= 3) {
+              switchTab(nextTab);
+            }
+          }}
+        >
           {/* Tab 0: سفارش‌ها */}
           {activeTab === 0 && (
             <Stack spacing={1.25}>

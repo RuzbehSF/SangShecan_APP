@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -62,6 +62,7 @@ export function LabTestingConsole({
   const p = getPrecisionPalette(isDark);
   const [subTab, setSubTab] = useState<LabSubTab>('pickup');
   const [collectingId, setCollectingId] = useState<string | null>(null);
+  const labSwipeRef = useRef<{ x: number; y: number } | null>(null);
 
   // Break dialog state
   const [breakSample, setBreakSample] = useState<SiteSample | null>(null);
@@ -196,7 +197,29 @@ export function LabTestingConsole({
   };
 
   return (
-    <Stack spacing={2}>
+    <Stack
+      spacing={2}
+      onTouchStart={(e) => {
+        if (e.touches.length !== 1) return;
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        labSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }}
+      onTouchEnd={(e) => {
+        if (!labSwipeRef.current || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - labSwipeRef.current.x;
+        const dy = e.changedTouches[0].clientY - labSwipeRef.current.y;
+        labSwipeRef.current = null;
+        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+        const order: LabSubTab[] = ['pickup', 'breaks', 'archive'];
+        const idx = order.indexOf(subTab);
+        const nextIdx = idx + (dx < 0 ? 1 : -1);
+        if (nextIdx >= 0 && nextIdx < order.length) {
+          e.stopPropagation();
+          setSubTab(order[nextIdx]);
+        }
+      }}
+    >
       {/* Sub-navigation Strip */}
       <Card
         sx={{

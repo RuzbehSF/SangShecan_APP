@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import createCache from '@emotion/cache';
 import { CacheProvider } from '@emotion/react';
@@ -44,6 +44,63 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function ThemedApp() {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
+
+  useEffect(() => {
+    let activePaper: HTMLElement | null = null;
+    let startY = 0;
+    let currentDelta = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth > 600 || e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      const paper = target?.closest('.MuiDialog-paper') as HTMLElement | null;
+      if (!paper) return;
+      const content = paper.querySelector('.MuiDialogContent-root') as HTMLElement | null;
+      if (content && content.scrollTop > 2 && content.contains(target)) return;
+      activePaper = paper;
+      startY = e.touches[0].clientY;
+      currentDelta = 0;
+      activePaper.style.transition = 'none';
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!activePaper || e.touches.length !== 1) return;
+      const delta = e.touches[0].clientY - startY;
+      if (delta > 0) {
+        currentDelta = delta;
+        activePaper.style.transform = `translateY(${delta}px)`;
+      } else {
+        currentDelta = 0;
+        activePaper.style.transform = '';
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (!activePaper) return;
+      const paper = activePaper;
+      activePaper = null;
+      paper.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      if (currentDelta > 90) {
+        paper.style.transform = 'translateY(100%)';
+        setTimeout(() => {
+          paper.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          paper.style.transform = '';
+          paper.style.transition = '';
+        }, 160);
+      } else {
+        paper.style.transform = '';
+      }
+    };
+
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: true });
+    document.addEventListener('touchend', onTouchEnd);
+    return () => {
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('touchend', onTouchEnd);
+    };
+  }, []);
 
   const theme = useMemo(
     () =>
