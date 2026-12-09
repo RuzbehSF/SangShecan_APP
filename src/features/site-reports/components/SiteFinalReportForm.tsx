@@ -10,12 +10,24 @@ import Button from '@mui/material/Button';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import IconButton from '@mui/material/IconButton';
+import { toast } from 'sonner';
 import { Iconify } from '@/components/ui/iconify';
+import {
+  DocumentOcrModal,
+  mapSiteFinalReportToDraft,
+  OcrQueueBanner,
+  type DocumentOcrApplyPayload,
+} from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { sanitizePersianNumericInput, toPersianNumber } from '@/lib/utils/persian-utils';
-import { getPrecisionPalette, precisionPrimaryButtonSx } from '@/shared/theme/precision-ui';
+import {
+  getPrecisionPalette,
+  precisionPrimaryButtonSx,
+  precisionSecondaryButtonSx,
+} from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { DigitalSignatureRecord, SiteReport } from '../types';
 import { SignaturePadModal } from './SignaturePadModal';
@@ -28,6 +40,20 @@ interface Props {
   recentReports?: SiteReport[];
 }
 
+interface AdditiveFormRow {
+  code: string;
+  name: string;
+  amount: string;
+  unit: string;
+}
+
+const createEmptyAdditiveRow = (): AdditiveFormRow => ({
+  code: '',
+  name: '',
+  amount: '',
+  unit: 'liter',
+});
+
 export function SiteFinalReportForm({
   orderId,
   assignmentId,
@@ -37,8 +63,7 @@ export function SiteFinalReportForm({
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
   const [deliveredVolumeM3, setDeliveredVolumeM3] = useState<string>('');
-  const [additiveCode, setAdditiveCode] = useState('');
-  const [additiveAmount, setAdditiveAmount] = useState('');
+  const [additives, setAdditives] = useState<AdditiveFormRow[]>([createEmptyAdditiveRow()]);
   const [emptyCylindersCount, setEmptyCylindersCount] = useState<number>(0);
   const [curingExplained, setCuringExplained] = useState(false);
   const [supervisionErrorsSummary, setSupervisionErrorsSummary] = useState('');
@@ -50,6 +75,45 @@ export function SiteFinalReportForm({
   const [completed, setCompleted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingReport, setPendingReport] = useState<SiteReport | null>(null);
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
+
+  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
+    if (result.validated.docType !== 'SITE_FINAL_REPORT') return;
+    const draft = mapSiteFinalReportToDraft(result.validated, {
+      orderId,
+      siteAssignmentId: assignmentId,
+    });
+    if (draft.deliveredVolumeM3 > 0) {
+      setDeliveredVolumeM3(String(draft.deliveredVolumeM3));
+    }
+    if (draft.emptyCylindersCount >= 0) {
+      setEmptyCylindersCount(draft.emptyCylindersCount);
+    }
+    if (draft.additivesUsed.length > 0) {
+      setAdditives(
+        draft.additivesUsed.map((item) => ({
+          code: item.code || '',
+          name: item.name || '',
+          amount: item.amount != null ? String(item.amount) : '',
+          unit: item.unit || 'liter',
+        })),
+      );
+    }
+    if (draft.details?.curingExplained != null) {
+      setCuringExplained(draft.details.curingExplained);
+    }
+    if (!supervisionErrorsSummary.trim() && draft.details?.supervisionErrorsSummary) {
+      setSupervisionErrorsSummary(draft.details.supervisionErrorsSummary);
+    }
+    if (!personnelFaultsSummary.trim() && draft.details?.personnelFaultsSummary) {
+      setPersonnelFaultsSummary(draft.details.personnelFaultsSummary);
+    }
+    if (!reportText.trim() && draft.reportText) {
+      setReportText(draft.reportText);
+    }
+    toast.success('اطلاعات گزارش نهایی در فرم بارگذاری شد');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,9 +128,14 @@ export function SiteFinalReportForm({
       orderId,
       siteAssignmentId: assignmentId || null,
       deliveredVolumeM3: Number(deliveredVolumeM3),
-      additivesUsed: additiveCode.trim()
-        ? [{ code: additiveCode.trim(), amount: Number(additiveAmount) || 0, unit: 'liter' }]
-        : [],
+      additivesUsed: additives
+        .filter((row) => row.code.trim() || row.name.trim() || Number(row.amount) > 0)
+        .map((row) => ({
+          code: row.code.trim() || row.name.trim() || 'ADDITIVE',
+          name: row.name.trim() || undefined,
+          amount: Number(row.amount) || 0,
+          unit: row.unit.trim() || 'liter',
+        })),
       emptyCylindersCount: Number(emptyCylindersCount) || 0,
       reportText: reportText.trim(),
       mediaUrls,
@@ -96,6 +165,15 @@ export function SiteFinalReportForm({
 
   return (
     <Stack spacing={3}>
+      <OcrQueueBanner
+        docTypes={['SITE_FINAL_REPORT']}
+        orderId={orderId}
+        onOpenJob={(job) => {
+          setOcrJobId(job.id);
+          setOcrOpen(true);
+        }}
+      />
+
       <Card
         component="form"
         onSubmit={handleSubmit}
@@ -107,7 +185,7 @@ export function SiteFinalReportForm({
         }}
       >
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
             <Box>
               <Typography variant="h6" fontWeight={800} sx={{ color: p.textPrimary }}>
                 گزارش نهایی بتن‌ریزی کارگاه
@@ -116,7 +194,21 @@ export function SiteFinalReportForm({
                 ثبت متراژ تحویل‌شده، عمل‌آوری (کیورینگ)، تخلفات و اتمام مأموریت
               </Typography>
             </Box>
-            <PrecisionStatusPill label="پایان بتن‌ریزی" tone="brand" isDark={isDark} />
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => {
+                  setOcrJobId(undefined);
+                  setOcrOpen(true);
+                }}
+                startIcon={<Iconify icon="ph:camera-plus" width={15} />}
+                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 11.5 }}
+              >
+                اسکن برگه گزارش نهایی
+              </Button>
+              <PrecisionStatusPill label="پایان بتن‌ریزی" tone="brand" isDark={isDark} />
+            </Stack>
           </Stack>
 
           {formError && (
@@ -156,23 +248,95 @@ export function SiteFinalReportForm({
               />
             </Stack>
 
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField
-                label="نوع افزودنی مصرف‌شده در کارگاه (اختیاری)"
-                fullWidth
-                value={toPersianNumber(additiveCode)}
-                onChange={(e) => setAdditiveCode(e.target.value)}
-                placeholder="مثال: فوق‌روان‌کننده SP۴"
-                slotProps={{ input: { style: { minHeight: 54 } } }}
-              />
-              <TextField
-                label="کل مقدار افزودنی مصرفی (لیتر)"
-                fullWidth
-                value={toPersianNumber(additiveAmount)}
-                onChange={(e) => setAdditiveAmount(sanitizePersianNumericInput(e.target.value))}
-                placeholder="۰"
-                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { minHeight: 54 } } }}
-              />
+            <Stack spacing={1.25}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <Typography variant="body2" fontWeight={700} sx={{ color: p.textPrimary }}>
+                  افزودنی‌های مصرف‌شده در کارگاه (اختیاری)
+                </Typography>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => setAdditives((prev) => [...prev, createEmptyAdditiveRow()])}
+                  startIcon={<Iconify icon="ph:plus" width={14} />}
+                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 11.5 }}
+                >
+                  افزودن افزودنی
+                </Button>
+              </Stack>
+              {additives.map((row, idx) => (
+                <Stack
+                  key={idx}
+                  direction={{ xs: 'column', sm: 'row' }}
+                  spacing={1.25}
+                  alignItems={{ xs: 'stretch', sm: 'center' }}
+                  sx={{
+                    p: 1.25,
+                    borderRadius: '10px',
+                    border: `1px solid ${p.border}`,
+                    bgcolor: p.surfaceSubtle,
+                  }}
+                >
+                  <TextField
+                    label="کد / نوع افزودنی"
+                    fullWidth
+                    value={row.code}
+                    onChange={(e) =>
+                      setAdditives((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, code: e.target.value } : item)),
+                      )
+                    }
+                    placeholder="مثال: فوق‌روان‌کننده SP4"
+                    slotProps={{ input: { style: { minHeight: 48 } } }}
+                  />
+                  <TextField
+                    label="نام تجاری (اختیاری)"
+                    fullWidth
+                    value={row.name}
+                    onChange={(e) =>
+                      setAdditives((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item)),
+                      )
+                    }
+                    placeholder="اختیاری"
+                    slotProps={{ input: { style: { minHeight: 48 } } }}
+                  />
+                  <TextField
+                    label="مقدار مصرفی"
+                    fullWidth
+                    value={toPersianNumber(row.amount)}
+                    onChange={(e) => {
+                      const clean = sanitizePersianNumericInput(e.target.value);
+                      setAdditives((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, amount: clean } : item)),
+                      );
+                    }}
+                    placeholder="۰"
+                    slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { minHeight: 48 } } }}
+                  />
+                  <TextField
+                    label="واحد"
+                    sx={{ minWidth: { sm: 100 } }}
+                    value={row.unit}
+                    onChange={(e) =>
+                      setAdditives((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, unit: e.target.value } : item)),
+                      )
+                    }
+                    placeholder="liter"
+                    slotProps={{ input: { style: { minHeight: 48 } } }}
+                  />
+                  {additives.length > 1 && (
+                    <IconButton
+                      aria-label="حذف افزودنی"
+                      color="error"
+                      onClick={() => setAdditives((prev) => prev.filter((_, i) => i !== idx))}
+                      sx={{ alignSelf: { xs: 'flex-end', sm: 'center' } }}
+                    >
+                      <Iconify icon="ph:trash" width={18} />
+                    </IconButton>
+                  )}
+                </Stack>
+              ))}
             </Stack>
 
             {/* بند ۱۰: آموزش عمل‌آوری با آب و نایلون */}
@@ -302,6 +466,18 @@ export function SiteFinalReportForm({
           </CardContent>
         </Card>
       )}
+      <DocumentOcrModal
+        open={ocrOpen}
+        docType="SITE_FINAL_REPORT"
+        orderId={orderId}
+        siteAssignmentId={assignmentId}
+        initialJobId={ocrJobId}
+        onClose={() => {
+          setOcrOpen(false);
+          setOcrJobId(undefined);
+        }}
+        onApply={handleOcrApply}
+      />
     </Stack>
   );
 }

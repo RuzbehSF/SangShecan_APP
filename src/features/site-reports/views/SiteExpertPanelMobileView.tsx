@@ -35,6 +35,7 @@ import { displayDate } from '@/features/orders/utils/display';
 import { toPersianNumber } from '@/lib/utils/persian-utils';
 import { isLocalDemoMode } from '@/shared/api/client';
 import { notifyApiError } from '@/shared/api/parse-api-error';
+import { startOcrQueueAutoSync } from '@/features/document-ocr';
 import { siteReportsApi } from '../api/siteReportsApi';
 import { PrePourChecklist, SampleBreakTest, SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../types';
 import { calculateSuggestedSampling, computeBreakSchedule, isSampleAwaitingPickup } from '../utils/qcCalculations';
@@ -42,6 +43,7 @@ import { CreateLocalOrderDialog } from '../components/CreateLocalOrderDialog';
 import { DispatchEquipmentChecklistCard } from '../components/DispatchEquipmentChecklistCard';
 import { LabTestingConsole } from '../components/LabTestingConsole';
 import { OrderDossierCard } from '../components/OrderDossierCard';
+import { PaperArchiveOcrHub } from '../components/PaperArchiveOcrHub';
 import { ReportExportCenter } from '../components/ReportExportCenter';
 import { TruckCheckConsole } from '../components/TruckCheckConsole';
 import { SiteSamplingForm } from '../components/SiteSamplingForm';
@@ -117,6 +119,7 @@ export function SiteExpertPanelMobileView() {
   const [allSamples, setAllSamples] = useState<SiteSample[]>([]);
   const [recentReports, setRecentReports] = useState<SiteReport[]>([]);
   const [siteStep, setSiteStep] = useState<0 | 1 | 2>(0);
+  const [reportSection, setReportSection] = useState<'app' | 'ocr'>('app');
   const [samplingInitialPlate, setSamplingInitialPlate] = useState<string>('');
   const [savingChecklist, setSavingChecklist] = useState(false);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -233,6 +236,7 @@ export function SiteExpertPanelMobileView() {
 
   // Monitor network status and offline queue
   useEffect(() => {
+    const stopOcrSync = startOcrQueueAutoSync();
     const handleOnline = () => {
       setIsOnline(true);
       void handleSync();
@@ -252,6 +256,7 @@ export function SiteExpertPanelMobileView() {
     }
 
     return () => {
+      stopOcrSync();
       if (typeof window !== 'undefined') {
         window.removeEventListener('online', handleOnline);
         window.removeEventListener('offline', handleOffline);
@@ -300,18 +305,22 @@ export function SiteExpertPanelMobileView() {
     setSelectedAssignment((prev) => (prev ? incrementStats(prev) : prev));
   };
 
-  const handleSaveChecklist = async () => {
-    if (!selectedAssignment) return;
+  const handleSaveChecklist = async (overrideChecklist?: PrePourChecklist): Promise<boolean> => {
+    if (!selectedAssignment) return false;
+    const activeChecklist = overrideChecklist ?? checklist;
+    if (overrideChecklist) {
+      setChecklist(activeChecklist);
+    }
     setSavingChecklist(true);
     try {
       const allChecked =
-        Boolean(checklist.factoryPrepConfirmed) &&
-        checklist.accessClear &&
-        checklist.vibratorReady &&
-        Boolean(checklist.initialGroutDiscarded) &&
-        Boolean(checklist.vibrationBriefed) &&
-        checklist.safetyConfirmed &&
-        checklist.foremanSigned;
+        Boolean(activeChecklist.factoryPrepConfirmed) &&
+        activeChecklist.accessClear &&
+        activeChecklist.vibratorReady &&
+        Boolean(activeChecklist.initialGroutDiscarded) &&
+        Boolean(activeChecklist.vibrationBriefed) &&
+        activeChecklist.safetyConfirmed &&
+        activeChecklist.foremanSigned;
 
       const nextStatus =
         selectedAssignment.status === 'COMPLETED'
@@ -322,11 +331,11 @@ export function SiteExpertPanelMobileView() {
 
       const updated = await siteReportsApi.updateChecklist(
         selectedAssignment.id,
-        checklist,
+        activeChecklist,
         nextStatus,
       );
       delete checklistDraftsRef.current[selectedAssignment.id];
-      const merged = { ...selectedAssignment, ...updated, checklistPrePour: checklist };
+      const merged = { ...selectedAssignment, ...updated, checklistPrePour: activeChecklist };
       setSelectedAssignment(merged);
       setAssignments((prev) => prev.map((a) => (a.id === merged.id ? merged : a)));
       setUnsentCount(siteReportsApi.getQueueCount());
@@ -334,8 +343,10 @@ export function SiteExpertPanelMobileView() {
       if (allChecked) {
         switchTab(1);
       }
+      return true;
     } catch (err) {
       notifyApiError(err, 'خطا در ذخیره چک‌لیست');
+      return false;
     } finally {
       setSavingChecklist(false);
     }
@@ -945,9 +956,11 @@ export function SiteExpertPanelMobileView() {
                       assignment={selectedAssignment}
                       checklist={checklist}
                       onChange={handleChecklistChange}
-                      onSaveAndContinue={async () => {
-                        await handleSaveChecklist();
-                        setSiteStep(1);
+                      onSaveAndContinue={async (nextChecklist) => {
+                        const saved = await handleSaveChecklist(nextChecklist);
+                        if (saved) {
+                          setSiteStep(1);
+                        }
                       }}
                       saving={savingChecklist}
                     />
@@ -1054,10 +1067,66 @@ export function SiteExpertPanelMobileView() {
             />
           )}
 
-          {/* Tab 3: گزارش و خروجی PDF / Excel */}
+          {/* Tab 3: گزارش‌ها و ورود سوابق کاغذی (OCR) */}
           {activeTab === 3 && (
-            <Stack spacing={2.5}>
-              {selectedAssignment ? (
+            <Stack spacing={2.25}>
+              <Paper
+                elevation={0}
+                sx={{
+                  p: 0.6,
+                  borderRadius: '14px',
+                  bgcolor: p.surface,
+                  border: `1px solid ${p.border}`,
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 0.6,
+                }}
+              >
+                {[
+                  { key: 'app' as const, label: 'گزارش‌های اپلیکیشن', icon: 'ph:file-text-fill' },
+                  { key: 'ocr' as const, label: 'ورود سوابق کاغذی (OCR)', icon: 'ph:camera-plus' },
+                ].map((sec) => {
+                  const active = reportSection === sec.key;
+                  return (
+                    <ButtonBase
+                      key={sec.key}
+                      onClick={() => setReportSection(sec.key)}
+                      sx={{
+                        py: 1,
+                        px: 1.25,
+                        borderRadius: '10px',
+                        bgcolor: active ? p.tones.brand.bg : 'transparent',
+                        color: active ? p.tones.brand.fg : p.textSecondary,
+                        border: `1px solid ${active ? p.tones.brand.border : 'transparent'}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 0.75,
+                        transition: 'all 150ms ease',
+                      }}
+                    >
+                      <Iconify icon={sec.icon} width={17} />
+                      <Typography variant="body2" fontWeight={active ? 800 : 600} noWrap>
+                        {sec.label}
+                      </Typography>
+                    </ButtonBase>
+                  );
+                })}
+              </Paper>
+
+              {reportSection === 'ocr' ? (
+                <PaperArchiveOcrHub
+                  assignments={assignments}
+                  selectedAssignment={selectedAssignment}
+                  samples={allSamples}
+                  onDataImported={async () => {
+                    await Promise.all([loadAssignments(), loadAllSamples()]);
+                    if (selectedAssignment) {
+                      await loadOrderRecords(selectedAssignment.orderId);
+                    }
+                  }}
+                />
+              ) : selectedAssignment ? (
                 <>
                   <ReportExportCenter
                     assignment={selectedAssignment}
@@ -1105,16 +1174,26 @@ export function SiteExpertPanelMobileView() {
                     سفارشی انتخاب نشده
                   </Typography>
                   <Typography variant="body2" sx={{ mb: 2, color: p.textSecondary }}>
-                    ابتدا از بخش «سفارش‌ها» یک سفارش انتخاب کنید.
+                    ابتدا از بخش «سفارش‌ها» یک سفارش انتخاب کنید یا از تب «ورود سوابق کاغذی (OCR)» برگه‌های قدیمی را وارد نمایید.
                   </Typography>
-                  <Button
-                    variant="contained"
-                    onClick={() => switchTab(0)}
-                    startIcon={<Iconify icon="ph:calendar-blank-fill" width={18} />}
-                    sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 3 }}
-                  >
-                    انتخاب سفارش
-                  </Button>
+                  <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
+                    <Button
+                      variant="contained"
+                      onClick={() => switchTab(0)}
+                      startIcon={<Iconify icon="ph:calendar-blank-fill" width={18} />}
+                      sx={{ ...precisionPrimaryButtonSx(p), minHeight: 42, px: 3 }}
+                    >
+                      انتخاب سفارش
+                    </Button>
+                    <Button
+                      variant="outlined"
+                      onClick={() => setReportSection('ocr')}
+                      startIcon={<Iconify icon="ph:camera-plus" width={18} />}
+                      sx={{ ...precisionSecondaryButtonSx(p), minHeight: 42, px: 2.5 }}
+                    >
+                      ورود سوابق کاغذی (OCR)
+                    </Button>
+                  </Stack>
                 </Card>
               )}
             </Stack>

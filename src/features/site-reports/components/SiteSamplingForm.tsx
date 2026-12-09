@@ -18,12 +18,23 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import MenuItem from '@mui/material/MenuItem';
+import { toast } from 'sonner';
 import { Iconify } from '@/components/ui/iconify';
+import {
+  DocumentOcrModal,
+  mapSiteSamplingLogToSampleDrafts,
+  OcrQueueBanner,
+  type DocumentOcrApplyPayload,
+} from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
-import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
+import {
+  getPrecisionPalette,
+  precisionBrandChipButtonSx,
+  precisionSecondaryButtonSx,
+} from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { DigitalSignatureRecord, DispatchedTruckSummary, SampleBreakTest, SiteSample } from '../types';
 import { SignaturePadModal } from './SignaturePadModal';
@@ -85,6 +96,57 @@ export function SiteSamplingForm({
   const [breakNotes, setBreakNotes] = useState<string>('');
   const [savingBreak, setSavingBreak] = useState<boolean>(false);
   const [pendingSample, setPendingSample] = useState<SiteSample | null>(null);
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
+  const [ocrQueue, setOcrQueue] = useState<Array<Omit<SiteSample, 'id'>>>([]);
+  const [ocrQueueIndex, setOcrQueueIndex] = useState(0);
+
+  const applySampleDraftToForm = (draft: Omit<SiteSample, 'id'>) => {
+    if (draft.sampleCode) setSampleCode(draft.sampleCode);
+    if (draft.plateNumber) setPlateNumber(draft.plateNumber);
+    if (draft.specimenShape) setSpecimenShape(draft.specimenShape);
+    if (draft.cubeCount > 0) setCubeCount(draft.cubeCount);
+    if (draft.ambientTempC != null) setAmbientTempC(draft.ambientTempC);
+    if (draft.weatherCondition) setWeatherCondition(draft.weatherCondition);
+    if (draft.locationName) setLocationName(draft.locationName);
+    if (draft.details) {
+      if (draft.details.placedOnLevelSurface != null) {
+        setPlacedOnLevelSurface(draft.details.placedOnLevelSurface);
+      }
+      if (draft.details.protectedUnderNylon != null) {
+        setProtectedUnderNylon(draft.details.protectedUnderNylon);
+      }
+      if (draft.details.withSupervisionLab != null) {
+        setWithSupervisionLab(draft.details.withSupervisionLab);
+      }
+      if (draft.details.isPreAdditionWitnessSample != null) {
+        setIsPreAdditionWitnessSample(draft.details.isPreAdditionWitnessSample);
+      }
+      if (draft.details.supervisionLabErrorObserved != null) {
+        setSupervisionLabErrorObserved(draft.details.supervisionLabErrorObserved);
+      }
+      setSupervisionLabErrorNote(draft.details.supervisionLabErrorNote ?? '');
+    }
+    setNotes(draft.notes ?? '');
+  };
+
+  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
+    if (result.validated.docType !== 'SITE_SAMPLING_LOG') return;
+    const mapped = mapSiteSamplingLogToSampleDrafts(result.validated, {
+      orderId,
+      siteAssignmentId: assignmentId,
+    });
+    if (mapped.length === 0) return;
+    applySampleDraftToForm(mapped[0]);
+    if (mapped.length > 1) {
+      setOcrQueue(mapped);
+      setOcrQueueIndex(0);
+    } else {
+      setOcrQueue([]);
+      setOcrQueueIndex(0);
+    }
+    toast.success('اطلاعات نمونه‌گیری در فرم بارگذاری شد');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,6 +223,72 @@ export function SiteSamplingForm({
 
   return (
     <Stack spacing={3}>
+      <OcrQueueBanner
+        docTypes={['SITE_SAMPLING_LOG']}
+        orderId={orderId}
+        onOpenJob={(job) => {
+          setOcrJobId(job.id);
+          setOcrOpen(true);
+        }}
+      />
+
+      {ocrQueue.length > 1 && (
+        <Box
+          sx={{
+            px: 1.25,
+            py: 0.9,
+            borderRadius: '10px',
+            bgcolor: p.tones.brand.bg,
+            border: `1px solid ${p.tones.brand.border}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 0.75,
+          }}
+        >
+          <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+            ردیف {toPersianNumber(ocrQueueIndex + 1)} از {toPersianNumber(ocrQueue.length)} بارگذاری شد — لطفاً بررسی و امضا کنید
+          </Typography>
+          <Stack direction="row" spacing={0.5} alignItems="center">
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={ocrQueueIndex === 0}
+              onClick={() => {
+                const prevIdx = ocrQueueIndex - 1;
+                setOcrQueueIndex(prevIdx);
+                applySampleDraftToForm(ocrQueue[prevIdx]);
+              }}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 11 }}
+            >
+              قبلی
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              disabled={ocrQueueIndex >= ocrQueue.length - 1}
+              onClick={() => {
+                const nextIdx = ocrQueueIndex + 1;
+                setOcrQueueIndex(nextIdx);
+                applySampleDraftToForm(ocrQueue[nextIdx]);
+              }}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 11 }}
+            >
+              بعدی
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => setOcrQueue([])}
+              sx={{ minWidth: 'auto', px: 0.75, fontSize: 11, color: p.textSecondary }}
+            >
+              بستن
+            </Button>
+          </Stack>
+        </Box>
+      )}
+
       <Card
         component="form"
         onSubmit={handleSubmit}
@@ -172,11 +300,25 @@ export function SiteSamplingForm({
         }}
       >
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
             <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
               نمونه‌گیری کارگاه
             </Typography>
-            <PrecisionStatusPill label="تحویل به آزمایشگاه" tone="live" isDark={isDark} dense />
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => {
+                  setOcrJobId(undefined);
+                  setOcrOpen(true);
+                }}
+                startIcon={<Iconify icon="ph:camera-plus" width={15} />}
+                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.1, fontSize: 11.5 }}
+              >
+                اسکن برگه نمونه‌گیری
+              </Button>
+              <PrecisionStatusPill label="تحویل به آزمایشگاه" tone="live" isDark={isDark} dense />
+            </Stack>
           </Stack>
 
           {formError && (
@@ -669,6 +811,18 @@ export function SiteSamplingForm({
           </Button>
         </DialogActions>
       </Dialog>
+      <DocumentOcrModal
+        open={ocrOpen}
+        docType="SITE_SAMPLING_LOG"
+        orderId={orderId}
+        siteAssignmentId={assignmentId}
+        initialJobId={ocrJobId}
+        onClose={() => {
+          setOcrOpen(false);
+          setOcrJobId(undefined);
+        }}
+        onApply={handleOcrApply}
+      />
     </Stack>
   );
 }

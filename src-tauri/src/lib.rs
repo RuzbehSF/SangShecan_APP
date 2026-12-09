@@ -171,9 +171,39 @@ pub fn run() {
             );
         "#,
         kind: MigrationKind::Up,
+    }, Migration {
+        version: 2,
+        description: "create_scanned_documents_ocr_queue",
+        sql: r#"
+            CREATE TABLE IF NOT EXISTS scanned_documents (
+                id TEXT PRIMARY KEY NOT NULL,
+                doc_type TEXT NOT NULL,
+                order_id TEXT,
+                site_assignment_id TEXT,
+                file_path TEXT NOT NULL,
+                mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+                file_size_bytes INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'QUEUED',
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                last_error_code TEXT,
+                last_error_message TEXT,
+                extracted_json TEXT,
+                applied_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_scanned_documents_status
+                ON scanned_documents(status, created_at);
+
+            CREATE INDEX IF NOT EXISTS idx_scanned_documents_order
+                ON scanned_documents(order_id, doc_type);
+        "#,
+        kind: MigrationKind::Up,
     }];
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_sql::Builder::default()
                 .add_migrations("sqlite:sangshecan_qc.db", migrations)

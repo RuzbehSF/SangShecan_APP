@@ -193,6 +193,24 @@ export const demoDb = {
     await deleteRecord(db, STORES.ASSIGNMENTS, id);
   },
 
+  async appendDispatchedTrucks(
+    assignmentId: string,
+    trucks: DispatchedTruckSummary[],
+  ): Promise<SiteAssignment> {
+    const db = await openDb();
+    const current = await getRecord<SiteAssignment>(db, STORES.ASSIGNMENTS, assignmentId);
+    if (!current) {
+      throw new Error('سفارش یافت نشد');
+    }
+    const existing = current.dispatchedTrucks ?? [];
+    const updated: SiteAssignment = {
+      ...current,
+      dispatchedTrucks: [...existing, ...trucks],
+    };
+    await putRecord(db, STORES.ASSIGNMENTS, updated);
+    return updated;
+  },
+
   async listAssignments(params?: {
     date?: string;
     range?: 'today' | 'upcoming' | 'all';

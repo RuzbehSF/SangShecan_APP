@@ -354,13 +354,23 @@ export function CreateLocalOrderDialog({ open, onClose, onCreated }: Props) {
                 />
               </Stack>
 
-              <TextField
-                size="small"
-                label="حداکثر سنگدانه (mm) / یادداشت کاغذ طرح"
-                value={mixPaperNote}
-                onChange={(e) => setMixPaperNote(e.target.value)}
-                fullWidth
-              />
+              <Stack direction="row" spacing={1}>
+                <TextField
+                  size="small"
+                  label="حداکثر سنگدانه (mm)"
+                  value={toPersianNumber(maxAggregateSizeMm)}
+                  onChange={(e) => setMaxAggregateSizeMm(sanitizePersianNumericInput(e.target.value, { allowDecimal: false }))}
+                  sx={{ width: 135 }}
+                  inputProps={{ inputMode: 'numeric' }}
+                />
+                <TextField
+                  size="small"
+                  label="یادداشت کاغذ طرح"
+                  value={mixPaperNote}
+                  onChange={(e) => setMixPaperNote(e.target.value)}
+                  fullWidth
+                />
+              </Stack>
 
               <Stack direction="row" justifyContent="space-between" alignItems="center">
                 <Typography variant="caption" fontWeight={800}>

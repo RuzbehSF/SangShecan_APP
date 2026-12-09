@@ -18,7 +18,17 @@ import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAl
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
 import { sanitizePersianNumericInput, toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
-import { getPrecisionPalette, precisionBrandChipButtonSx } from '@/shared/theme/precision-ui';
+import {
+  DocumentOcrModal,
+  mapFreshConcreteToTruckChecks,
+  OcrQueueBanner,
+  type DocumentOcrApplyPayload,
+} from '@/features/document-ocr';
+import {
+  getPrecisionPalette,
+  precisionBrandChipButtonSx,
+  precisionSecondaryButtonSx,
+} from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { DigitalSignatureRecord, DispatchedTruckSummary, SiteOrderSummary, TruckCheck } from '../types';
 import { SignaturePadModal } from './SignaturePadModal';
@@ -76,6 +86,42 @@ export function TruckCheckConsole({
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingCheck, setPendingCheck] = useState<TruckCheck | null>(null);
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
+  const [ocrQueue, setOcrQueue] = useState<Array<Omit<TruckCheck, 'id'>>>([]);
+  const [ocrQueueIndex, setOcrQueueIndex] = useState(0);
+
+  const applyTruckDraftToForm = (draft: Omit<TruckCheck, 'id'>) => {
+    setPlateNumber(draft.plateNumber);
+    setInitialSlumpMm(draft.details?.initialSlumpMm ?? draft.slumpMm);
+    setFinalSlumpMm(draft.details?.finalSlumpMm ?? draft.slumpMm);
+    setTemperatureC(draft.temperatureC);
+    if (draft.ambientTempC != null) {
+      setAmbientTempC(draft.ambientTempC);
+    }
+    setWaterAddedLiters(String(draft.waterAddedLiters ?? 0));
+    setAdditiveCode(draft.additiveCode ?? '');
+    setAdditiveAmountLiters(draft.additiveAmountLiters != null ? String(draft.additiveAmountLiters) : '');
+    setIsRejected(draft.isRejected);
+    setRejectionReason(draft.rejectionReason ?? '');
+  };
+
+  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
+    if (result.validated.docType !== 'FRESH_CONCRETE_LOG') return;
+    const mapped = mapFreshConcreteToTruckChecks(result.validated, {
+      orderId,
+      siteAssignmentId: assignmentId,
+    });
+    if (mapped.length === 0) return;
+    applyTruckDraftToForm(mapped[0]);
+    if (mapped.length > 1) {
+      setOcrQueue(mapped);
+      setOcrQueueIndex(0);
+    } else {
+      setOcrQueue([]);
+      setOcrQueueIndex(0);
+    }
+  };
 
   const isSlumpOutOfRange = finalSlumpMm < 60 || finalSlumpMm > 180;
   const isWaterAlert = Number(waterAddedLiters) > 0;
@@ -166,6 +212,14 @@ export function TruckCheckConsole({
 
   return (
     <Stack spacing={3}>
+      <OcrQueueBanner
+        docTypes={['FRESH_CONCRETE_LOG']}
+        orderId={orderId}
+        onOpenJob={(job) => {
+          setOcrJobId(job.id);
+          setOcrOpen(true);
+        }}
+      />
       <Card
         component="form"
         onSubmit={handleSubmit}
@@ -177,12 +231,84 @@ export function TruckCheckConsole({
         }}
       >
         <CardContent sx={{ p: { xs: 2, sm: 3 } }}>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
             <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
               کنترل تراک و بتن‌ریزی
             </Typography>
-            <PrecisionStatusPill label="ثبت میدانی" tone="brand" isDark={isDark} dense />
+            <Stack direction="row" spacing={0.75} alignItems="center">
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => {
+                  setOcrJobId(undefined);
+                  setOcrOpen(true);
+                }}
+                startIcon={<Iconify icon="ph:camera-plus" width={15} />}
+                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.1, fontSize: 11.5 }}
+              >
+                اسکن برگه کنترل بتن
+              </Button>
+              <PrecisionStatusPill label="ثبت میدانی" tone="brand" isDark={isDark} dense />
+            </Stack>
           </Stack>
+
+          {ocrQueue.length > 1 && (
+            <Box
+              sx={{
+                mb: 2,
+                px: 1.25,
+                py: 0.9,
+                borderRadius: '10px',
+                bgcolor: p.tones.brand.bg,
+                border: `1px solid ${p.tones.brand.border}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 0.75,
+              }}
+            >
+              <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+                ردیف {toPersianNumber(ocrQueueIndex + 1)} از {toPersianNumber(ocrQueue.length)} بارگذاری شد — لطفاً بررسی و امضا کنید
+              </Typography>
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={ocrQueueIndex === 0}
+                  onClick={() => {
+                    const prevIdx = ocrQueueIndex - 1;
+                    setOcrQueueIndex(prevIdx);
+                    applyTruckDraftToForm(ocrQueue[prevIdx]);
+                  }}
+                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 11 }}
+                >
+                  قبلی
+                </Button>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={ocrQueueIndex >= ocrQueue.length - 1}
+                  onClick={() => {
+                    const nextIdx = ocrQueueIndex + 1;
+                    setOcrQueueIndex(nextIdx);
+                    applyTruckDraftToForm(ocrQueue[nextIdx]);
+                  }}
+                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 11 }}
+                >
+                  بعدی
+                </Button>
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => setOcrQueue([])}
+                  sx={{ minWidth: 'auto', px: 0.75, fontSize: 11, color: p.textSecondary }}
+                >
+                  بستن
+                </Button>
+              </Stack>
+            </Box>
+          )}
 
           {formError && (
             <Box sx={{ mb: 2 }}>
@@ -644,6 +770,18 @@ export function TruckCheckConsole({
           </CardContent>
         </Card>
       )}
+      <DocumentOcrModal
+        open={ocrOpen}
+        docType="FRESH_CONCRETE_LOG"
+        orderId={orderId}
+        siteAssignmentId={assignmentId}
+        initialJobId={ocrJobId}
+        onClose={() => {
+          setOcrOpen(false);
+          setOcrJobId(undefined);
+        }}
+        onApply={handleOcrApply}
+      />
     </Stack>
   );
 }

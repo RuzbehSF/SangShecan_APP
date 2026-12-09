@@ -111,6 +111,13 @@ export const siteReportsApi = {
     return demoDb.createLocalOrder(dto);
   },
 
+  appendDispatchedTrucks: async (
+    assignmentId: string,
+    trucks: SiteAssignment['dispatchedTrucks'],
+  ): Promise<SiteAssignment> => {
+    return demoDb.appendDispatchedTrucks(assignmentId, trucks ?? []);
+  },
+
   deleteAssignment: async (id: string): Promise<{ deleted: boolean; id: string }> => {
     if (isLocalDemoMode()) {
       await demoDb.deleteAssignment(id);

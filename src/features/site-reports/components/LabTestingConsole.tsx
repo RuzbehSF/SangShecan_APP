@@ -8,6 +8,7 @@ import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -24,6 +25,14 @@ import {
   precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
+import {
+  DocumentOcrModal,
+  mapLabBreakSheetToBreakTestDraft,
+  mapLabDailyBreakLogToGroupedDrafts,
+  OcrQueueBanner,
+  type DocumentOcrApplyPayload,
+  type LabDailyBreakGroupDraft,
+} from '@/features/document-ocr';
 import type { DigitalSignatureRecord, SampleBreakTest, SiteAssignment, SiteSample } from '../types';
 import { SignaturePadModal } from './SignaturePadModal';
 import {
@@ -81,6 +90,49 @@ export function LabTestingConsole({
     sampleId: string;
     payload: Omit<SampleBreakTest, 'id' | 'testedAt'>;
   } | null>(null);
+  const [ocrOpen, setOcrOpen] = useState(false);
+  const [ocrDocType, setOcrDocType] = useState<'LAB_BREAK_SHEET' | 'LAB_DAILY_BREAK_LOG'>('LAB_BREAK_SHEET');
+  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
+  const [dailyBatchItems, setDailyBatchItems] = useState<
+    Array<{ group: LabDailyBreakGroupDraft; targetSampleId: string }>
+  >([]);
+
+  const normalizeCode = (code: string) => toEnglishNumber(code.trim()).toUpperCase();
+
+  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
+    if (result.validated.docType === 'LAB_DAILY_BREAK_LOG') {
+      const grouped = mapLabDailyBreakLogToGroupedDrafts(result.validated);
+      if (grouped.length === 0) return;
+      const mapped = grouped.map((group) => {
+        const norm = normalizeCode(group.sampleCode);
+        const match = samples.find((s) => normalizeCode(s.sampleCode) === norm);
+        return { group, targetSampleId: match?.id ?? '' };
+      });
+      setDailyBatchItems(mapped);
+      setSubTab('breaks');
+      toast.success(`${toPersianNumber(mapped.length)} سری شکست از دفتر روزانه آماده ثبت شد`);
+      return;
+    }
+
+    if (result.validated.docType !== 'LAB_BREAK_SHEET') return;
+    const draft = mapLabBreakSheetToBreakTestDraft(result.validated);
+    if (draft.operatorName) {
+      setOperatorName(draft.operatorName);
+    }
+    if (draft.machineCode) {
+      setMachineCode(draft.machineCode);
+    }
+    if (draft.specimens && draft.specimens.length > 0) {
+      setSpecimens(
+        draft.specimens.map((sp) => ({
+          weightKg: sp.weightKg != null ? String(sp.weightKg) : '',
+          loadKn: sp.loadKn != null ? String(sp.loadKn) : '',
+          strengthMpa: sp.strengthMpa > 0 ? String(sp.strengthMpa) : '',
+        })),
+      );
+    }
+    toast.success('نتایج برگه شکست در فرم بارگذاری شد');
+  };
 
   const assignmentByOrderId = useMemo(() => {
     const map = new Map<string, SiteAssignment>();
@@ -248,22 +300,37 @@ export function LabTestingConsole({
           boxShadow: p.cardShadow,
         }}
       >
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.25 }}>
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.25 }}>
           <Stack direction="row" spacing={1} alignItems="center">
             <Iconify icon="ph:flask-fill" width={20} sx={{ color: p.tones.brand.fg }} />
             <Typography variant="subtitle1" fontWeight={800} sx={{ color: p.textPrimary }}>
               آزمایشگاه کارخانه و شکست نمونه‌ها
             </Typography>
           </Stack>
-          <Button
-            size="small"
-            variant="outlined"
-            onClick={onRefresh}
-            startIcon={<Iconify icon="ph:arrows-clockwise" width={15} />}
-            sx={precisionSecondaryButtonSx(p)}
-          >
-            به‌روزرسانی
-          </Button>
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                setOcrDocType('LAB_DAILY_BREAK_LOG');
+                setOcrJobId(undefined);
+                setOcrOpen(true);
+              }}
+              startIcon={<Iconify icon="ph:camera-plus" width={15} />}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 11.5 }}
+            >
+              اسکن دفتر روزانه شکست
+            </Button>
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={onRefresh}
+              startIcon={<Iconify icon="ph:arrows-clockwise" width={15} />}
+              sx={precisionSecondaryButtonSx(p)}
+            >
+              به‌روزرسانی
+            </Button>
+          </Stack>
         </Stack>
 
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
@@ -367,109 +434,215 @@ export function LabTestingConsole({
 
       {/* Sub-tab 2: 3, 7, 28 day Compression Breaks */}
       {subTab === 'breaks' && (
-        samples.length === 0 ? (
-          <Card sx={{ p: 3, textAlign: 'center', borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}` }}>
-            <Typography variant="body2" sx={{ color: p.textSecondary }}>
-              هنوز نمونه‌ای برای آزمایش مقاومت فشاری ثبت نشده است.
-            </Typography>
-          </Card>
-        ) : (
-          <Stack spacing={1.25}>
-            {samples.map((smp) => {
-              const as = assignmentByOrderId.get(smp.orderId);
-              const schedule = computeBreakSchedule(smp.sampledAt, smp.breakTests, smp.plannedAgeDays ?? [3, 7, 28]);
-              const grade = as?.orderSummary?.concreteGrade || as?.order?.concreteGrade || '—';
+        <Stack spacing={1.25}>
+          <OcrQueueBanner
+            docTypes={['LAB_DAILY_BREAK_LOG', 'LAB_BREAK_SHEET']}
+            onOpenJob={(job) => {
+              setOcrDocType(job.docType === 'LAB_DAILY_BREAK_LOG' ? 'LAB_DAILY_BREAK_LOG' : 'LAB_BREAK_SHEET');
+              setOcrJobId(job.id);
+              setOcrOpen(true);
+            }}
+          />
 
-              return (
-                <Card
-                  key={smp.id || smp.sampleCode}
-                  sx={{
-                    p: 1.75,
-                    borderRadius: '14px',
-                    bgcolor: p.surface,
-                    border: `1px solid ${p.border}`,
-                    boxShadow: p.cardShadow,
-                  }}
-                >
-                  <Stack spacing={1.25}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.75}>
-                      <Stack direction="row" spacing={0.75} alignItems="center">
-                        <PrecisionStatusPill label={toPersianNumber(smp.sampleCode)} tone="brand" isDark={isDark} hideDot dense />
-                        <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
-                          {as?.orderSummary?.customerName || `سفارش ${toPersianNumber(smp.orderId)}`} ({toPersianNumber(grade)})
+          {dailyBatchItems.length > 0 && (
+            <Card
+              sx={{
+                p: 1.5,
+                borderRadius: '14px',
+                bgcolor: p.tones.brand.bg,
+                border: `1px solid ${p.tones.brand.border}`,
+                boxShadow: 'none',
+              }}
+            >
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+                  دسته شکست روزانه اسکن‌شده ({toPersianNumber(dailyBatchItems.length)} سری)
+                </Typography>
+                <Button size="small" variant="text" onClick={() => setDailyBatchItems([])} sx={{ fontSize: 11 }}>
+                  بستن
+                </Button>
+              </Stack>
+              <Stack spacing={0.85}>
+                {dailyBatchItems.map((item, idx) => {
+                  const matchedSample = samples.find((s) => s.id === item.targetSampleId);
+                  return (
+                    <Box
+                      key={`${item.group.sampleCode}-${item.group.ageDays}-${idx}`}
+                      sx={{
+                        p: 1,
+                        borderRadius: '10px',
+                        bgcolor: p.surface,
+                        border: `1px solid ${matchedSample ? p.tones.success.border : p.tones.warning.border}`,
+                        display: 'flex',
+                        flexDirection: { xs: 'column', sm: 'row' },
+                        alignItems: { xs: 'stretch', sm: 'center' },
+                        justifyContent: 'space-between',
+                        gap: 1,
+                      }}
+                    >
+                      <Box>
+                        <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary, display: 'block' }}>
+                          {toPersianNumber(item.group.sampleCode)} · {toPersianNumber(item.group.ageDays)} روزه · میانگین {toPersianNumber(item.group.meanStrengthMpa)} MPa
                         </Typography>
+                        <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10.5 }}>
+                          {toPersianNumber(item.group.specimens.length)} آزمونه · {matchedSample ? 'تطبیق خودکار با نمونه ✓' : 'نیازمند انتخاب نمونه مقصد'}
+                        </Typography>
+                      </Box>
+                      <Stack direction="row" spacing={0.75} alignItems="center">
+                        <TextField
+                          select
+                          size="small"
+                          label="نمونه مقصد"
+                          value={item.targetSampleId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setDailyBatchItems((prev) =>
+                              prev.map((row, i) => (i === idx ? { ...row, targetSampleId: val } : row)),
+                            );
+                          }}
+                          sx={{ minWidth: 150 }}
+                        >
+                          {samples.map((s) => (
+                            <MenuItem key={s.id || s.sampleCode} value={s.id || ''}>
+                              {toPersianNumber(s.sampleCode)} ({toPersianNumber(s.plateNumber)})
+                            </MenuItem>
+                          ))}
+                        </TextField>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          disabled={!matchedSample}
+                          onClick={() => {
+                            if (!matchedSample) return;
+                            setBreakSample(matchedSample);
+                            setBreakAgeDays(item.group.ageDays);
+                            if (item.group.operatorName) setOperatorName(item.group.operatorName);
+                            if (item.group.machineCode) setMachineCode(item.group.machineCode);
+                            setSpecimens(
+                              item.group.specimens.map((sp) => ({
+                                weightKg: sp.weightKg != null ? String(sp.weightKg) : '',
+                                loadKn: sp.loadKn != null ? String(sp.loadKn) : '',
+                                strengthMpa: sp.strengthMpa > 0 ? String(sp.strengthMpa) : '',
+                              })),
+                            );
+                            setNotes('');
+                          }}
+                          sx={{ ...precisionPrimaryButtonSx(p), minHeight: 34, px: 1.25, fontSize: 11 }}
+                        >
+                          باز کردن و امضای شکست
+                        </Button>
                       </Stack>
-                      <PrecisionStatusPill
-                        label={smp.specimenShape === 'CYLINDER' ? 'استوانه‌ای' : 'مکعبی'}
-                        tone="neutral"
-                        isDark={isDark}
-                        hideDot
-                        dense
-                      />
-                    </Stack>
-
-                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
-                      {schedule.map((item) => {
-                        const done = item.status === 'DONE';
-                        const overdue = item.status === 'OVERDUE' || item.status === 'DUE_TODAY';
-                        return (
-                          <ButtonBase
-                            key={item.ageDays}
-                            disabled={done || !smp.id}
-                            onClick={() => openBreakDialog(smp, item.ageDays)}
-                            sx={{
-                              p: 1,
-                              borderRadius: '12px',
-                              border: `1.5px solid ${
-                                done
-                                  ? p.tones.success.border
-                                  : overdue
-                                    ? p.tones.warning.border
-                                    : p.border
-                              }`,
-                              bgcolor: done
-                                ? p.tones.success.bg
-                                : overdue
-                                  ? p.tones.warning.bg
-                                  : p.surfaceSubtle,
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              gap: 0.25,
-                            }}
-                          >
-                            <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary }}>
-                              {toPersianNumber(item.ageDays)} روزه
-                            </Typography>
-                            {done && item.recordedTest ? (
-                              <Typography variant="body2" fontWeight={900} sx={{ color: p.tones.success.fg }}>
-                                {toPersianNumber(item.recordedTest.compressiveStrengthMpa)} MPa
-                              </Typography>
-                            ) : (
-                              <Typography
-                                variant="caption"
-                                sx={{
-                                  fontSize: 10.5,
-                                  fontWeight: 700,
-                                  color: overdue ? p.tones.warning.fg : p.textSecondary,
-                                }}
-                              >
-                                {item.status === 'DUE_TODAY'
-                                  ? 'نوبت امروز (ثبت)'
-                                  : item.status === 'OVERDUE'
-                                    ? `معوق (${toPersianNumber(Math.abs(item.daysUntilDue))} روز)`
-                                    : `${toPersianNumber(item.daysUntilDue)} روز مانده`}
-                              </Typography>
-                            )}
-                          </ButtonBase>
-                        );
-                      })}
                     </Box>
-                  </Stack>
-                </Card>
-              );
-            })}
-          </Stack>
-        )
+                  );
+                })}
+              </Stack>
+            </Card>
+          )}
+
+          {samples.length === 0 ? (
+            <Card sx={{ p: 3, textAlign: 'center', borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}` }}>
+              <Typography variant="body2" sx={{ color: p.textSecondary }}>
+                هنوز نمونه‌ای برای آزمایش مقاومت فشاری ثبت نشده است.
+              </Typography>
+            </Card>
+          ) : (
+            <Stack spacing={1.25}>
+              {samples.map((smp) => {
+                const as = assignmentByOrderId.get(smp.orderId);
+                const schedule = computeBreakSchedule(smp.sampledAt, smp.breakTests, smp.plannedAgeDays ?? [3, 7, 28]);
+                const grade = as?.orderSummary?.concreteGrade || as?.order?.concreteGrade || '—';
+
+                return (
+                  <Card
+                    key={smp.id || smp.sampleCode}
+                    sx={{
+                      p: 1.75,
+                      borderRadius: '14px',
+                      bgcolor: p.surface,
+                      border: `1px solid ${p.border}`,
+                      boxShadow: p.cardShadow,
+                    }}
+                  >
+                    <Stack spacing={1.25}>
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.75}>
+                        <Stack direction="row" spacing={0.75} alignItems="center">
+                          <PrecisionStatusPill label={toPersianNumber(smp.sampleCode)} tone="brand" isDark={isDark} hideDot dense />
+                          <Typography variant="subtitle2" fontWeight={800} sx={{ color: p.textPrimary }}>
+                            {as?.orderSummary?.customerName || `سفارش ${toPersianNumber(smp.orderId)}`} ({toPersianNumber(grade)})
+                          </Typography>
+                        </Stack>
+                        <PrecisionStatusPill
+                          label={smp.specimenShape === 'CYLINDER' ? 'استوانه‌ای' : 'مکعبی'}
+                          tone="neutral"
+                          isDark={isDark}
+                          hideDot
+                          dense
+                        />
+                      </Stack>
+
+                      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
+                        {schedule.map((item) => {
+                          const done = item.status === 'DONE';
+                          const overdue = item.status === 'OVERDUE' || item.status === 'DUE_TODAY';
+                          return (
+                            <ButtonBase
+                              key={item.ageDays}
+                              disabled={done || !smp.id}
+                              onClick={() => openBreakDialog(smp, item.ageDays)}
+                              sx={{
+                                p: 1,
+                                borderRadius: '12px',
+                                border: `1.5px solid ${
+                                  done
+                                    ? p.tones.success.border
+                                    : overdue
+                                      ? p.tones.warning.border
+                                      : p.border
+                                }`,
+                                bgcolor: done
+                                  ? p.tones.success.bg
+                                  : overdue
+                                    ? p.tones.warning.bg
+                                    : p.surfaceSubtle,
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: 0.25,
+                              }}
+                            >
+                              <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary }}>
+                                {toPersianNumber(item.ageDays)} روزه
+                              </Typography>
+                              {done && item.recordedTest ? (
+                                <Typography variant="body2" fontWeight={900} sx={{ color: p.tones.success.fg }}>
+                                  {toPersianNumber(item.recordedTest.compressiveStrengthMpa)} MPa
+                                </Typography>
+                              ) : (
+                                <Typography
+                                  variant="caption"
+                                  sx={{
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    color: overdue ? p.tones.warning.fg : p.textSecondary,
+                                  }}
+                                >
+                                  {item.status === 'DUE_TODAY'
+                                    ? 'نوبت امروز (ثبت)'
+                                    : item.status === 'OVERDUE'
+                                      ? `معوق (${toPersianNumber(Math.abs(item.daysUntilDue))} روز)`
+                                      : `${toPersianNumber(item.daysUntilDue)} روز مانده`}
+                                </Typography>
+                              )}
+                            </ButtonBase>
+                          );
+                        })}
+                      </Box>
+                    </Stack>
+                  </Card>
+                );
+              })}
+            </Stack>
+          )}
+        </Stack>
       )}
 
       {/* Sub-tab 3: Archive & Strength Growth */}
@@ -534,14 +707,37 @@ export function LabTestingConsole({
         <Box sx={{ display: { xs: 'flex', sm: 'none' }, justifyContent: 'center', pt: 1 }}>
           <Box sx={{ width: 36, height: 4, borderRadius: 99, bgcolor: p.borderStrong }} />
         </Box>
-        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
           <span>ثبت شکست {toPersianNumber(breakAgeDays)} روزه — {toPersianNumber(breakSample?.sampleCode || '')}</span>
-          <IconButton size="small" onClick={() => setBreakSample(null)} aria-label="بستن">
-            <Iconify icon="ph:x" width={18} />
-          </IconButton>
+          <Stack direction="row" spacing={0.75} alignItems="center">
+            <Button
+              size="small"
+              variant="outlined"
+              onClick={() => {
+                setOcrDocType('LAB_BREAK_SHEET');
+                setOcrJobId(undefined);
+                setOcrOpen(true);
+              }}
+              startIcon={<Iconify icon="ph:camera-plus" width={14} />}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.1, fontSize: 11 }}
+            >
+              اسکن برگه شکست جک
+            </Button>
+            <IconButton size="small" onClick={() => setBreakSample(null)} aria-label="بستن">
+              <Iconify icon="ph:x" width={18} />
+            </IconButton>
+          </Stack>
         </DialogTitle>
         <DialogContent dividers sx={{ borderColor: p.border }}>
           <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+            <OcrQueueBanner
+              docTypes={['LAB_BREAK_SHEET']}
+              orderId={breakSample?.orderId}
+              onOpenJob={(job) => {
+                setOcrJobId(job.id);
+                setOcrOpen(true);
+              }}
+            />
             <Stack direction="row" spacing={1}>
               <TextField
                 size="small"
@@ -690,6 +886,17 @@ export function LabTestingConsole({
         saving={savingBreak}
         onClose={() => setPendingBreakPayload(null)}
         onConfirm={handleConfirmSignedBreak}
+      />
+      <DocumentOcrModal
+        open={ocrOpen}
+        docType={ocrDocType}
+        orderId={breakSample?.orderId}
+        initialJobId={ocrJobId}
+        onClose={() => {
+          setOcrOpen(false);
+          setOcrJobId(undefined);
+        }}
+        onApply={handleOcrApply}
       />
     </Stack>
   );
