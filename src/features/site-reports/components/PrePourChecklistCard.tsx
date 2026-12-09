@@ -21,8 +21,9 @@ interface Props {
   assignment: SiteAssignment;
   checklist: PrePourChecklist;
   onChange: (checklist: PrePourChecklist) => void;
-  onSave: () => void;
+  onSave?: () => void;
   saving?: boolean;
+  hideSaveButton?: boolean;
 }
 
 type BooleanChecklistKey =
@@ -78,6 +79,7 @@ export function PrePourChecklistCard({
   onChange,
   onSave,
   saving = false,
+  hideSaveButton = false,
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
@@ -248,20 +250,22 @@ export function PrePourChecklistCard({
           })}
         </Stack>
 
-        <Button
-          variant="contained"
-          fullWidth
-          disabled={saving}
-          onClick={onSave}
-          startIcon={<Iconify icon={allChecked ? 'ph:seal-check' : 'ph:disc-fill'} />}
-          sx={{
-            ...precisionPrimaryButtonSx(p),
-            minHeight: 48,
-            fontSize: 14.5,
-          }}
-        >
-          {saving ? 'در حال ثبت...' : allChecked ? 'تأیید نهایی آمادگی و شروع بتن‌ریزی' : 'ثبت موقت چک‌لیست و اطلاعات'}
-        </Button>
+        {!hideSaveButton && onSave && (
+          <Button
+            variant="contained"
+            fullWidth
+            disabled={saving}
+            onClick={onSave}
+            startIcon={<Iconify icon={allChecked ? 'ph:seal-check' : 'ph:disc-fill'} />}
+            sx={{
+              ...precisionPrimaryButtonSx(p),
+              minHeight: 48,
+              fontSize: 15,
+            }}
+          >
+            {saving ? 'در حال ثبت...' : allChecked ? 'تأیید نهایی آمادگی و شروع بتن‌ریزی' : 'ثبت موقت چک‌لیست و اطلاعات'}
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

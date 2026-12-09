@@ -198,7 +198,7 @@ function ReviewFieldInput({
       {(isFlagged || field.rawText) && (
         <Stack spacing={0.4} sx={{ mt: 0.65 }}>
           {field.rawText && (isFlagged || field.rawText !== String(field.value ?? '')) && (
-            <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10.5 }}>
+            <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 12 }}>
               متن خام خوانده‌شده: «{toPersianNumber(field.rawText)}»
             </Typography>
           )}
@@ -207,7 +207,7 @@ function ReviewFieldInput({
               key={`${w.code}-${idx}`}
               variant="caption"
               sx={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 600,
                 color: w.severity === 'error' ? p.tones.danger.fg : p.tones.warning.fg,
               }}
@@ -282,7 +282,7 @@ function ReviewBooleanInput({
         ) : null}
       </Stack>
       {field.warnings.map((w, idx) => (
-        <Typography key={idx} variant="caption" sx={{ display: 'block', fontSize: 10.5, color: p.tones.warning.fg }}>
+        <Typography key={idx} variant="caption" sx={{ display: 'block', fontSize: 12, color: p.tones.warning.fg }}>
           • {w.messageFa}
         </Typography>
       ))}
@@ -572,7 +572,7 @@ export function DocumentOcrModal({
                         ...precisionBrandChipButtonSx(p, activeDocType === dt),
                         px: 1.5,
                         py: 0.75,
-                        fontSize: 12,
+                        fontSize: 12.5,
                       }}
                     >
                       {DOC_TYPE_LABELS[dt]}
@@ -1858,7 +1858,7 @@ export function DocumentOcrModal({
               />
             </Stack>
             {!reviewSummary.canApply && (
-              <Typography variant="caption" sx={{ color: p.tones.danger.fg, fontSize: 11, fontWeight: 600 }}>
+              <Typography variant="caption" sx={{ color: p.tones.danger.fg, fontSize: 12, fontWeight: 600 }}>
                 برای فعال‌شدن انتقال، همه خطاها را اصلاح کنید و موارد هشدار/اطمینان پایین را تأیید نمایید.
               </Typography>
             )}

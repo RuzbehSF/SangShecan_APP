@@ -4,22 +4,10 @@ import { toPersianNumber } from '@/lib/utils/persian-utils';
 import {
   calculateSuggestedSampling,
   calculateVolumeBalance,
-  DEFAULT_DISPATCH_TOOLS,
   parseTargetStrengthMpa,
 } from './qcCalculations';
 import type { DigitalSignatureRecord } from '../types';
 import type { ReportExportPayload, ReportExportStage } from './xlsxExporter';
-
-function formatSigStamp(sig?: DigitalSignatureRecord | null): string {
-  if (!sig) return '';
-  const hasImg = typeof sig.dataUrl === 'string' && sig.dataUrl.startsWith('data:image/');
-  return `
-    <div class="stage-sign">
-      ${hasImg ? `<img class="sign-thumb" src="${esc(sig.dataUrl)}" alt="امضا" />` : ''}
-      <span>امضای دیجیتال: <strong>${esc(sig.signerName)}</strong> (${esc(displayDateTime(sig.signedAt))})</span>
-    </div>
-  `;
-}
 
 function esc(value: unknown): string {
   return String(value ?? '')
@@ -58,7 +46,6 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
   const suggested = calculateSuggestedSampling(vol);
   const targetMpa = parseTargetStrengthMpa(s?.concreteGrade, s?.targetStrengthMpa);
   const mix = s?.mixDesignPaper;
-  const checkedMap = assignment.checklistPrePour?.equipmentChecked ?? {};
 
   const showDispatch = stage === 'dispatch' || stage === 'full';
   const showPour = stage === 'pour' || stage === 'full';
@@ -68,20 +55,47 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
   const dispatchSection = showDispatch
     ? `
       <section class="sec">
-        <h2>۱. مشخصات سفارش، زمان‌بندی و طرح اختلاط (روی کاغذ)</h2>
-        <div class="meta-grid">
-          <div><span>پروژه / کارفرما:</span><strong>${esc(customer)}</strong></div>
-          <div><span>تاریخ بتن‌ریزی:</span><strong>${esc(displayDate(assignment.assignedDate))}</strong></div>
-          <div><span>ساعت تولید کارخانه:</span><strong>${esc(toPersianNumber(s?.productionStartTime || '—'))}</strong></div>
-          <div><span>ساعت شروع بتن‌ریزی:</span><strong>${esc(toPersianNumber(assignment.scheduledTime || s?.pourStartTime || '—'))}</strong></div>
-          <div><span>رده و نوع بتن:</span><strong>${esc(toPersianNumber(s?.concreteGrade || '—'))} (${esc(s?.concreteType || 'ORDINARY')})</strong></div>
-          <div><span>اسلامپ درخواستی:</span><strong>${s?.slumpMm ? `${toPersianNumber(s.slumpMm)} mm` : '—'}</strong></div>
-          <div><span>حجم کل سفارش:</span><strong>${vol ? `${toPersianNumber(vol)} m³` : '—'}</strong></div>
-          <div><span>روش تخلیه:</span><strong>${esc(pumpTypeLabel(s?.pumpType))}</strong></div>
-          <div class="span-2"><span>آدرس پروژه:</span><strong>${esc(address)}</strong></div>
-          <div class="span-2"><span>طرح اختلاط:</span><strong>کد ${esc(toPersianNumber(s?.mixDesignCode || mix?.code || '—'))} | سیمان: ${mix?.cementKgM3 ? `${toPersianNumber(mix.cementKgM3)} kg/m³` : '—'} | W/C: ${esc(toPersianNumber(mix?.waterCementRatio || '—'))}</strong></div>
-          <div class="span-2"><span>پیشنهاد نمونه‌گیری:</span><strong>${esc(toPersianNumber(suggested.ruleSummary))}</strong></div>
-        </div>
+        <h2>۱. مشخصات سفارش، زمان‌بندی و طرح اختلاط</h2>
+        <table class="spec-table">
+          <tbody>
+            <tr>
+              <th>پروژه / کارفرما</th>
+              <td><strong>${esc(customer)}</strong></td>
+              <th>تاریخ بتن‌ریزی</th>
+              <td><strong>${esc(displayDate(assignment.assignedDate))}</strong></td>
+            </tr>
+            <tr>
+              <th>ساعت تولید کارخانه</th>
+              <td>${esc(toPersianNumber(s?.productionStartTime || '—'))}</td>
+              <th>ساعت شروع بتن‌ریزی</th>
+              <td>${esc(toPersianNumber(assignment.scheduledTime || s?.pourStartTime || '—'))}</td>
+            </tr>
+            <tr>
+              <th>رده و نوع بتن</th>
+              <td><strong>${esc(toPersianNumber(s?.concreteGrade || '—'))}</strong> (${esc(s?.concreteType || 'ORDINARY')})</td>
+              <th>اسلامپ درخواستی</th>
+              <td>${s?.slumpMm ? `${toPersianNumber(s.slumpMm)} mm` : '—'}</td>
+            </tr>
+            <tr>
+              <th>حجم کل سفارش</th>
+              <td><strong>${vol ? `${toPersianNumber(vol)} m³` : '—'}</strong></td>
+              <th>روش تخلیه</th>
+              <td>${esc(pumpTypeLabel(s?.pumpType))}</td>
+            </tr>
+            <tr>
+              <th>آدرس پروژه</th>
+              <td colspan="3">${esc(address)}</td>
+            </tr>
+            <tr>
+              <th>طرح اختلاط</th>
+              <td colspan="3">کد ${esc(toPersianNumber(s?.mixDesignCode || mix?.code || '—'))} &nbsp;|&nbsp; عیار سیمان: ${mix?.cementKgM3 ? `${toPersianNumber(mix.cementKgM3)} kg/m³` : '—'} &nbsp;|&nbsp; نسبت W/C: ${esc(toPersianNumber(mix?.waterCementRatio || '—'))}</td>
+            </tr>
+            <tr>
+              <th>برنامه نمونه‌گیری</th>
+              <td colspan="3">${esc(toPersianNumber(suggested.ruleSummary))}</td>
+            </tr>
+          </tbody>
+        </table>
         <h3>لیست تراک‌میکسرهای اعزامی</h3>
         <table>
           <thead><tr><th>#</th><th>شماره پلاک</th><th>نام راننده</th><th>حجم (m³)</th></tr></thead>
@@ -96,17 +110,9 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
                     )
                     .join('')
             }
-            <tr class="total-row"><td colspan="3">جمع حجم تراک‌ها: ${esc(toPersianNumber(balance.label))}</td><td>${toPersianNumber(balance.trucksSumM3)} m³</td></tr>
+            <tr class="total-row"><td colspan="3">جمع حجم تراک‌ها (${esc(toPersianNumber(balance.label))})</td><td>${toPersianNumber(balance.trucksSumM3)} m³</td></tr>
           </tbody>
         </table>
-        <h3>چک‌لیست تجهیزات اعزام (${toPersianNumber(Object.values(checkedMap).filter(Boolean).length)} از ${toPersianNumber(DEFAULT_DISPATCH_TOOLS.length)} آماده)</h3>
-        <div class="tools-grid">
-          ${DEFAULT_DISPATCH_TOOLS.map((tool) => {
-            const ok = Boolean(checkedMap[tool.key]);
-            return `<div class="tool-item ${ok ? 'ok' : ''}">${ok ? '☑' : '☐'} ${esc(tool.label)}</div>`;
-          }).join('')}
-        </div>
-        ${formatSigStamp(assignment.checklistPrePour?.signature)}
       </section>
     `
     : '';
@@ -139,7 +145,6 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
             }
           </tbody>
         </table>
-        ${formatSigStamp(truckChecks.find((tc) => Boolean(tc.signature))?.signature)}
       </section>
     `
     : '';
@@ -179,7 +184,6 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
             }
           </tbody>
         </table>
-        ${formatSigStamp(samples.find((smp) => Boolean(smp.signature))?.signature)}
       </section>
     `
     : '';
@@ -216,10 +220,9 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
             }
           </tbody>
         </table>
-        ${formatSigStamp(breakRows.find(({ bt }) => Boolean(bt.signature))?.bt.signature)}
         ${
           reports.length > 0
-            ? `<div class="note-box"><strong>جمع‌بندی گزارش نهایی کارگاه:</strong> ${esc(reports[0].reportText)}${formatSigStamp(reports[0].signature)}</div>`
+            ? `<div class="note-box"><strong>جمع‌بندی گزارش نهایی کارگاه:</strong> ${esc(reports[0].reportText)}</div>`
             : ''
         }
       </section>
@@ -249,10 +252,14 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
       <header class="doc-header">
         <div class="brand">
           <div class="brand-badge">ORBIT LAB</div>
-          <div>
+          <div class="title-block">
+            <div class="eyebrow">گزارش رسمی آزمایشگاه کنترل کیفیت بتن آماده</div>
             <h1>${esc(getStageTitle(stage))}</h1>
-            <div class="sub">شماره سفارش: <strong>${esc(toPersianNumber(orderNumber))}</strong> · تاریخ چاپ: ${esc(displayDate(new Date().toISOString()))}</div>
           </div>
+        </div>
+        <div class="doc-meta-box">
+          <div><span>شماره سفارش:</span><strong>${esc(toPersianNumber(orderNumber))}</strong></div>
+          <div><span>تاریخ چاپ:</span><strong>${esc(displayDate(new Date().toISOString()))}</strong></div>
         </div>
       </header>
       ${dispatchSection}
@@ -260,14 +267,14 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
       ${samplingSection}
       ${strengthSection}
       <footer class="sign-footer">
-        <div>
-          <span>تنظیم و کنترل میدانی:</span>
+        <div class="sign-card">
+          <div class="sign-title">تنظیم و کنترل میدانی</div>
           ${
             hasFooterSignatureImg
               ? `<img class="sign-img" src="${esc(primarySignature!.dataUrl)}" alt="امضای کارشناس آزمایشگاه" />`
-              : ''
+              : '<div class="sign-spacer"></div>'
           }
-          <div class="${hasFooterSignatureImg ? 'sign-line signed' : 'sign-line'}">
+          <div class="sign-line">
             کارشناس آزمایشگاه بتن${primarySignature ? ` — ${esc(primarySignature.signerName)}` : ''}
           </div>
           ${
@@ -276,7 +283,11 @@ export function buildPrintableReportHtml(payload: ReportExportPayload): string {
               : ''
           }
         </div>
-        <div><span>تأیید و نظارت فنی:</span><div class="sign-line">مدیر کنترل کیفیت کارخانه</div></div>
+        <div class="sign-card">
+          <div class="sign-title">تأیید و نظارت فنی</div>
+          <div class="sign-spacer"></div>
+          <div class="sign-line">مدیر کنترل کیفیت کارخانه</div>
+        </div>
       </footer>
     </div>
   `;
@@ -288,119 +299,132 @@ export const PRINTABLE_REPORT_CSS = `
     color: #111827;
     background: #ffffff;
     direction: rtl;
-    line-height: 1.55;
-    font-size: 11.5px;
-    padding: 8px;
+    line-height: 1.65;
+    font-size: 12px;
+    padding: 18px 22px;
   }
   .doc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
     border-bottom: 2px solid #1E3A8A;
-    padding-bottom: 10px;
-    margin-bottom: 14px;
+    padding-bottom: 12px;
+    margin-bottom: 18px;
   }
   .brand {
     display: flex;
     align-items: center;
     gap: 12px;
+    min-width: 0;
   }
   .brand-badge {
     background: #1E3A8A;
-    color: #fff;
+    color: #ffffff;
     font-weight: 900;
     font-size: 13px;
-    padding: 8px 12px;
+    padding: 10px 14px;
     border-radius: 8px;
     letter-spacing: 0.04em;
     flex-shrink: 0;
   }
+  .eyebrow {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #3B5BDB;
+    margin-bottom: 2px;
+  }
   .doc-header h1 {
     margin: 0;
-    font-size: 14.5px;
+    font-size: 15px;
     font-weight: 800;
-    color: #111827;
+    color: #0F172A;
   }
-  .doc-header .sub {
-    color: #4B5563;
+  .doc-meta-box {
+    flex-shrink: 0;
+    border: 1px solid #CBD5E1;
+    background: #F8FAFC;
+    border-radius: 8px;
+    padding: 7px 12px;
     font-size: 11px;
-    margin-top: 2px;
+    line-height: 1.7;
+  }
+  .doc-meta-box span {
+    color: #64748B;
+    margin-inline-end: 6px;
   }
   .sec {
-    margin-bottom: 16px;
-    break-inside: avoid;
+    margin-bottom: 20px;
   }
   .sec h2 {
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 800;
     color: #1E3A8A;
     background: #EEF2FF;
-    padding: 5px 10px;
+    border-right: 4px solid #1E3A8A;
+    padding: 7px 12px;
     border-radius: 6px;
-    margin: 0 0 8px 0;
+    margin: 0 0 10px 0;
+    break-after: avoid;
   }
   .sec h3 {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 800;
-    margin: 10px 0 6px 0;
+    margin: 14px 0 8px 0;
     color: #1F2937;
-  }
-  .meta-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
-    border: 1px solid #CBD5E1;
-    border-radius: 8px;
-    padding: 8px 10px;
-    background: #F8FAFC;
-  }
-  .meta-grid .span-2 {
-    grid-column: span 2;
-  }
-  .meta-grid span {
-    color: #64748B;
-    margin-inline-end: 6px;
+    break-after: avoid;
   }
   table {
     width: 100%;
     border-collapse: collapse;
-    margin-top: 4px;
-    font-size: 11px;
+    margin-top: 6px;
+    font-size: 11.5px;
+  }
+  tr {
+    break-inside: avoid;
   }
   th, td {
     border: 1px solid #CBD5E1;
-    padding: 5px 7px;
+    padding: 7px 10px;
     text-align: right;
+    vertical-align: middle;
   }
-  th {
+  thead th {
     background: #F1F5F9;
     color: #1E3A8A;
     font-weight: 800;
+    border-bottom: 1.5px solid #94A3B8;
+  }
+  tbody tr:nth-child(even) td {
+    background: #FAFBFC;
+  }
+  .spec-table th {
+    width: 18%;
+    background: #F8FAFC;
+    color: #475569;
+    font-weight: 700;
+  }
+  .spec-table td {
+    width: 32%;
+    background: #ffffff !important;
+    color: #0F172A;
   }
   .total-row td {
-    background: #F1F5F9;
+    background: #EEF2FF !important;
+    color: #1E3A8A;
     font-weight: 800;
   }
   .empty {
     text-align: center;
     color: #6B7280;
-  }
-  .tools-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 10px;
-    font-size: 10.5px;
-  }
-  .tool-item {
-    color: #64748B;
-  }
-  .tool-item.ok {
-    color: #067647;
-    font-weight: 700;
+    padding: 12px;
   }
   .pill {
     display: inline-block;
-    padding: 1px 7px;
+    padding: 2px 9px;
     border-radius: 999px;
     font-weight: 800;
-    font-size: 10px;
+    font-size: 10.5px;
   }
   .pill.pass {
     background: #ECFDF3;
@@ -411,58 +435,57 @@ export const PRINTABLE_REPORT_CSS = `
     color: #B42318;
   }
   .note-box {
-    margin-top: 8px;
-    padding: 8px 10px;
+    margin-top: 12px;
+    padding: 10px 14px;
     border: 1px solid #CBD5E1;
+    border-right: 4px solid #3B5BDB;
     border-radius: 6px;
-    background: #F9FAFB;
+    background: #F8FAFC;
+    line-height: 1.7;
   }
   .sign-footer {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 24px;
+    gap: 16px;
     margin-top: 24px;
-    padding-top: 12px;
-    border-top: 1px dashed #CBD5E1;
+    break-inside: avoid;
+  }
+  .sign-card {
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 12px 16px;
+    background: #FAFBFC;
     text-align: center;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .sign-title {
+    font-weight: 800;
+    font-size: 11.5px;
+    color: #1E3A8A;
+  }
+  .sign-spacer {
+    height: 76px;
   }
   .sign-line {
-    margin-top: 28px;
     border-top: 1px solid #94A3B8;
-    padding-top: 4px;
+    padding-top: 6px;
     font-weight: 700;
+    font-size: 11px;
     color: #334155;
-  }
-  .sign-line.signed {
-    margin-top: 6px;
   }
   .sign-img {
     display: block;
-    margin: 8px auto 4px;
-    max-height: 54px;
-    max-width: 180px;
+    margin: 6px auto;
+    max-height: 78px;
+    max-width: 240px;
     object-fit: contain;
+    mix-blend-mode: multiply;
   }
   .sign-meta {
-    margin-top: 2px;
-    font-size: 9.5px;
-    color: #64748B;
-  }
-  .stage-sign {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 8px;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: #F8FAFC;
-    border: 1px dashed #CBD5E1;
+    margin-top: 3px;
     font-size: 10px;
-    color: #334155;
-  }
-  .sign-thumb {
-    max-height: 24px;
-    max-width: 84px;
-    object-fit: contain;
+    color: #64748B;
   }
 `;

@@ -57,6 +57,7 @@ export function OrderDossierCard({
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const s = assignment.orderSummary;
   const orderNumber = s?.orderNumber || assignment.order?.orderNumber || 'سفارش';
@@ -187,7 +188,7 @@ export function OrderDossierCard({
                 ...precisionPrimaryButtonSx(p),
                 minHeight: 32,
                 px: 1.5,
-                fontSize: 12,
+                fontSize: 12.5,
                 flexShrink: 0,
               }}
             >
@@ -226,12 +227,9 @@ export function OrderDossierCard({
                 size="small"
                 color="error"
                 aria-label="حذف"
-                onClick={() => {
-                  setDetailsOpen(false);
-                  onDelete(assignment.id);
-                }}
+                onClick={() => setConfirmDeleteOpen(true)}
               >
-                <Iconify icon="ph:minus" width={17} />
+                <Iconify icon="ph:trash" width={17} />
               </IconButton>
             )}
             <IconButton size="small" onClick={() => setDetailsOpen(false)} aria-label="بستن">
@@ -262,7 +260,7 @@ export function OrderDossierCard({
               }}
             >
               <Box>
-                <Typography variant="caption" sx={{ color: p.textMuted, display: 'block', fontSize: 10.5 }}>
+                <Typography variant="caption" sx={{ color: p.textMuted, display: 'block', fontSize: 12 }}>
                   تولید کارخانه
                 </Typography>
                 <Typography variant="body2" fontWeight={800}>
@@ -271,7 +269,7 @@ export function OrderDossierCard({
                 </Typography>
               </Box>
               <Box>
-                <Typography variant="caption" sx={{ color: p.textMuted, display: 'block', fontSize: 10.5 }}>
+                <Typography variant="caption" sx={{ color: p.textMuted, display: 'block', fontSize: 12 }}>
                   ساعت بتن‌ریزی
                 </Typography>
                 <Typography variant="body2" fontWeight={800}>
@@ -298,7 +296,7 @@ export function OrderDossierCard({
                     textAlign: 'center',
                   }}
                 >
-                  <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10.5, display: 'block' }}>
+                  <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 12, display: 'block' }}>
                     {cell.label}
                   </Typography>
                   <Typography variant="body2" fontWeight={800} noWrap>
@@ -401,6 +399,36 @@ export function OrderDossierCard({
             sx={{ ...precisionPrimaryButtonSx(p), flex: 1, minHeight: 42 }}
           >
             ورود به کارگاه
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Confirm Order Delete Dialog */}
+      <Dialog open={confirmDeleteOpen} onClose={() => setConfirmDeleteOpen(false)} fullWidth maxWidth="xs" dir="rtl">
+        <DialogTitle sx={{ fontWeight: 800, fontSize: 16 }}>
+          حذف سفارش
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ color: p.textSecondary }}>
+            {`آیا از حذف سفارش «${toPersianNumber(orderNumber)} — ${customer}» مطمئن هستید؟ این عملیات قابل بازگشت نیست.`}
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ gap: 1 }}>
+          <Button onClick={() => setConfirmDeleteOpen(false)} sx={precisionSecondaryButtonSx(p)}>
+            انصراف
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={() => {
+              setConfirmDeleteOpen(false);
+              setDetailsOpen(false);
+              onDelete?.(assignment.id);
+            }}
+            startIcon={<Iconify icon="ph:trash" width={16} />}
+            sx={{ borderRadius: '999px', fontWeight: 800 }}
+          >
+            حذف سفارش
           </Button>
         </DialogActions>
       </Dialog>

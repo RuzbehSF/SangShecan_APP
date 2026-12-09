@@ -11,14 +11,7 @@ import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
-import { toast } from 'sonner';
 import { Iconify } from '@/components/ui/iconify';
-import {
-  DocumentOcrModal,
-  mapSiteFinalReportToDraft,
-  OcrQueueBanner,
-  type DocumentOcrApplyPayload,
-} from '@/features/document-ocr';
 import { TenantInfoAlert } from '@/features/tenant-panel/components/TenantInfoAlert';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getApiErrorMessage } from '@/shared/api/parse-api-error';
@@ -36,7 +29,10 @@ import { WatermarkCameraModal } from './WatermarkCameraModal';
 interface Props {
   orderId: string;
   assignmentId?: string;
+  defaultDeliveredVolumeM3?: number | null;
+  defaultEmptyCylindersCount?: number | null;
   onSaved: (report: SiteReport) => void | Promise<void>;
+  onOpenExport?: () => void;
   recentReports?: SiteReport[];
 }
 
@@ -57,14 +53,21 @@ const createEmptyAdditiveRow = (): AdditiveFormRow => ({
 export function SiteFinalReportForm({
   orderId,
   assignmentId,
+  defaultDeliveredVolumeM3,
+  defaultEmptyCylindersCount,
   onSaved,
+  onOpenExport,
   recentReports = [],
 }: Props) {
   const { isDark } = useTenantPageTheme();
   const p = getPrecisionPalette(isDark);
-  const [deliveredVolumeM3, setDeliveredVolumeM3] = useState<string>('');
+  const [deliveredVolumeM3, setDeliveredVolumeM3] = useState<string>(
+    defaultDeliveredVolumeM3 && defaultDeliveredVolumeM3 > 0 ? String(defaultDeliveredVolumeM3) : '',
+  );
   const [additives, setAdditives] = useState<AdditiveFormRow[]>([createEmptyAdditiveRow()]);
-  const [emptyCylindersCount, setEmptyCylindersCount] = useState<number>(0);
+  const [emptyCylindersCount, setEmptyCylindersCount] = useState<number>(
+    defaultEmptyCylindersCount != null && defaultEmptyCylindersCount >= 0 ? defaultEmptyCylindersCount : 0,
+  );
   const [curingExplained, setCuringExplained] = useState(false);
   const [supervisionErrorsSummary, setSupervisionErrorsSummary] = useState('');
   const [personnelFaultsSummary, setPersonnelFaultsSummary] = useState('');
@@ -75,45 +78,6 @@ export function SiteFinalReportForm({
   const [completed, setCompleted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingReport, setPendingReport] = useState<SiteReport | null>(null);
-  const [ocrOpen, setOcrOpen] = useState(false);
-  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
-
-  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
-    if (result.validated.docType !== 'SITE_FINAL_REPORT') return;
-    const draft = mapSiteFinalReportToDraft(result.validated, {
-      orderId,
-      siteAssignmentId: assignmentId,
-    });
-    if (draft.deliveredVolumeM3 > 0) {
-      setDeliveredVolumeM3(String(draft.deliveredVolumeM3));
-    }
-    if (draft.emptyCylindersCount >= 0) {
-      setEmptyCylindersCount(draft.emptyCylindersCount);
-    }
-    if (draft.additivesUsed.length > 0) {
-      setAdditives(
-        draft.additivesUsed.map((item) => ({
-          code: item.code || '',
-          name: item.name || '',
-          amount: item.amount != null ? String(item.amount) : '',
-          unit: item.unit || 'liter',
-        })),
-      );
-    }
-    if (draft.details?.curingExplained != null) {
-      setCuringExplained(draft.details.curingExplained);
-    }
-    if (!supervisionErrorsSummary.trim() && draft.details?.supervisionErrorsSummary) {
-      setSupervisionErrorsSummary(draft.details.supervisionErrorsSummary);
-    }
-    if (!personnelFaultsSummary.trim() && draft.details?.personnelFaultsSummary) {
-      setPersonnelFaultsSummary(draft.details.personnelFaultsSummary);
-    }
-    if (!reportText.trim() && draft.reportText) {
-      setReportText(draft.reportText);
-    }
-    toast.success('اطلاعات گزارش نهایی در فرم بارگذاری شد');
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,15 +129,6 @@ export function SiteFinalReportForm({
 
   return (
     <Stack spacing={3}>
-      <OcrQueueBanner
-        docTypes={['SITE_FINAL_REPORT']}
-        orderId={orderId}
-        onOpenJob={(job) => {
-          setOcrJobId(job.id);
-          setOcrOpen(true);
-        }}
-      />
-
       <Card
         component="form"
         onSubmit={handleSubmit}
@@ -194,21 +149,7 @@ export function SiteFinalReportForm({
                 ثبت متراژ تحویل‌شده، عمل‌آوری (کیورینگ)، تخلفات و اتمام مأموریت
               </Typography>
             </Box>
-            <Stack direction="row" spacing={0.75} alignItems="center">
-              <Button
-                size="small"
-                variant="outlined"
-                onClick={() => {
-                  setOcrJobId(undefined);
-                  setOcrOpen(true);
-                }}
-                startIcon={<Iconify icon="ph:camera-plus" width={15} />}
-                sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 11.5 }}
-              >
-                اسکن برگه گزارش نهایی
-              </Button>
-              <PrecisionStatusPill label="پایان بتن‌ریزی" tone="brand" isDark={isDark} />
-            </Stack>
+            <PrecisionStatusPill label="پایان بتن‌ریزی" tone="brand" isDark={isDark} />
           </Stack>
 
           {formError && (
@@ -218,11 +159,22 @@ export function SiteFinalReportForm({
           )}
 
           {completed && (
-            <Box sx={{ mb: 2 }}>
+            <Stack spacing={1.25} sx={{ mb: 2 }}>
               <TenantInfoAlert severity="success">
                 گزارش نهایی با موفقیت ثبت شد و مأموریت نظارت کارگاه به پایان رسید.
               </TenantInfoAlert>
-            </Box>
+              {onOpenExport && (
+                <Button
+                  variant="contained"
+                  fullWidth
+                  onClick={onOpenExport}
+                  startIcon={<Iconify icon="ph:printer-fill" width={18} />}
+                  sx={{ ...precisionPrimaryButtonSx(p), minHeight: 44 }}
+                >
+                  مشاهده و چاپ PDF / Excel پرونده
+                </Button>
+              )}
+            </Stack>
           )}
 
           <Stack spacing={2.5}>
@@ -234,7 +186,7 @@ export function SiteFinalReportForm({
                 value={toPersianNumber(deliveredVolumeM3)}
                 onChange={(e) => setDeliveredVolumeM3(sanitizePersianNumericInput(e.target.value))}
                 placeholder="مثال: ۳۲"
-                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
+                slotProps={{ htmlInput: { inputMode: 'decimal' }, input: { style: { fontSize: 18, fontWeight: 800, minHeight: 54 } } }}
               />
               <TextField
                 label="تعداد قالب‌های خالی عودت‌شده به کارخانه"
@@ -244,7 +196,7 @@ export function SiteFinalReportForm({
                   const clean = sanitizePersianNumericInput(e.target.value, { allowDecimal: false });
                   setEmptyCylindersCount(Number(clean || 0));
                 }}
-                slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { style: { fontSize: 20, fontWeight: 800, minHeight: 54 } } }}
+                slotProps={{ htmlInput: { inputMode: 'numeric' }, input: { style: { fontSize: 18, fontWeight: 800, minHeight: 54 } } }}
               />
             </Stack>
 
@@ -258,7 +210,7 @@ export function SiteFinalReportForm({
                   variant="outlined"
                   onClick={() => setAdditives((prev) => [...prev, createEmptyAdditiveRow()])}
                   startIcon={<Iconify icon="ph:plus" width={14} />}
-                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 11.5 }}
+                  sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 12.5 }}
                 >
                   افزودن افزودنی
                 </Button>
@@ -466,18 +418,6 @@ export function SiteFinalReportForm({
           </CardContent>
         </Card>
       )}
-      <DocumentOcrModal
-        open={ocrOpen}
-        docType="SITE_FINAL_REPORT"
-        orderId={orderId}
-        siteAssignmentId={assignmentId}
-        initialJobId={ocrJobId}
-        onClose={() => {
-          setOcrOpen(false);
-          setOcrJobId(undefined);
-        }}
-        onApply={handleOcrApply}
-      />
     </Stack>
   );
 }

@@ -9,15 +9,7 @@ import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 
-import { toast } from 'sonner';
-
 import { Iconify } from '@/components/ui/iconify';
-import {
-  DocumentOcrModal,
-  mapPrePourDispatchChecklistToDraft,
-  OcrQueueBanner,
-  type DocumentOcrApplyPayload,
-} from '@/features/document-ocr';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { toPersianNumber } from '@/lib/utils/persian-utils';
 import {
@@ -51,24 +43,6 @@ export function DispatchEquipmentChecklistCard({
   const p = getPrecisionPalette(isDark);
   const [showSiteChecks, setShowSiteChecks] = useState(false);
   const [signOpen, setSignOpen] = useState(false);
-  const [ocrOpen, setOcrOpen] = useState(false);
-  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
-
-  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
-    if (result.validated.docType !== 'PRE_POUR_DISPATCH_CHECKLIST') return;
-    const draft = mapPrePourDispatchChecklistToDraft(result.validated);
-    onChange({
-      ...checklist,
-      ...draft,
-      equipmentChecked: {
-        ...(checklist.equipmentChecked ?? {}),
-        ...(draft.equipmentChecked ?? {}),
-      },
-      preparedMoldCount: draft.plannedMoldCount ?? checklist.preparedMoldCount,
-    });
-    setShowSiteChecks(true);
-    toast.success('اطلاعات چک‌لیست اعزام و پیش از بتن‌ریزی بارگذاری شد');
-  };
 
   const vol = assignment.orderSummary?.volumeM3 ?? null;
   const suggestion = calculateSuggestedSampling(vol);
@@ -118,28 +92,6 @@ export function DispatchEquipmentChecklistCard({
 
   return (
     <Stack spacing={1.5}>
-      <OcrQueueBanner
-        docTypes={['PRE_POUR_DISPATCH_CHECKLIST']}
-        orderId={assignment.orderId}
-        onOpenJob={(job) => {
-          setOcrJobId(job.id);
-          setOcrOpen(true);
-        }}
-      />
-
-      <Button
-        size="small"
-        variant="outlined"
-        onClick={() => {
-          setOcrJobId(undefined);
-          setOcrOpen(true);
-        }}
-        startIcon={<Iconify icon="ph:camera-plus" width={15} />}
-        sx={{ ...precisionSecondaryButtonSx(p), alignSelf: 'flex-start', minHeight: 32, px: 1.25, fontSize: 11.5 }}
-      >
-        اسکن چک‌لیست اعزام / پیش از بتن‌ریزی
-      </Button>
-
       {/* Compact Mold Count Bar */}
       <Card
         sx={{
@@ -208,7 +160,7 @@ export function DispatchEquipmentChecklistCard({
             />
           </Stack>
 
-          <Button size="small" variant="outlined" onClick={toggleAllTools} sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.25, fontSize: 11.5 }}>
+          <Button size="small" variant="outlined" onClick={toggleAllTools} sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.25, fontSize: 12.5 }}>
             {allToolsReady ? 'لغو همه' : 'همه آماده'}
           </Button>
         </Stack>
@@ -268,7 +220,7 @@ export function DispatchEquipmentChecklistCard({
               assignment={assignment}
               checklist={checklist}
               onChange={onChange}
-              onSave={() => onSaveAndContinue()}
+              hideSaveButton
               saving={saving}
             />
           </Box>
@@ -305,18 +257,6 @@ export function DispatchEquipmentChecklistCard({
           setSignOpen(false);
           await onSaveAndContinue(nextChecklist);
         }}
-      />
-      <DocumentOcrModal
-        open={ocrOpen}
-        docType="PRE_POUR_DISPATCH_CHECKLIST"
-        orderId={assignment.orderId}
-        siteAssignmentId={assignment.id}
-        initialJobId={ocrJobId}
-        onClose={() => {
-          setOcrOpen(false);
-          setOcrJobId(undefined);
-        }}
-        onApply={handleOcrApply}
       />
     </Stack>
   );

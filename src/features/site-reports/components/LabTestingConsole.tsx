@@ -1,14 +1,14 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import Card from '@mui/material/Card';
+import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
-import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -25,14 +25,6 @@ import {
   precisionSecondaryButtonSx,
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
-import {
-  DocumentOcrModal,
-  mapLabBreakSheetToBreakTestDraft,
-  mapLabDailyBreakLogToGroupedDrafts,
-  OcrQueueBanner,
-  type DocumentOcrApplyPayload,
-  type LabDailyBreakGroupDraft,
-} from '@/features/document-ocr';
 import type { DigitalSignatureRecord, SampleBreakTest, SiteAssignment, SiteSample } from '../types';
 import { SignaturePadModal } from './SignaturePadModal';
 import {
@@ -72,7 +64,7 @@ export function LabTestingConsole({
   const p = getPrecisionPalette(isDark);
   const [subTab, setSubTab] = useState<LabSubTab>('pickup');
   const [collectingId, setCollectingId] = useState<string | null>(null);
-  const labSwipeRef = useRef<{ x: number; y: number } | null>(null);
+  const [batchCollecting, setBatchCollecting] = useState(false);
 
   // Break dialog state
   const [breakSample, setBreakSample] = useState<SiteSample | null>(null);
@@ -90,49 +82,6 @@ export function LabTestingConsole({
     sampleId: string;
     payload: Omit<SampleBreakTest, 'id' | 'testedAt'>;
   } | null>(null);
-  const [ocrOpen, setOcrOpen] = useState(false);
-  const [ocrDocType, setOcrDocType] = useState<'LAB_BREAK_SHEET' | 'LAB_DAILY_BREAK_LOG'>('LAB_BREAK_SHEET');
-  const [ocrJobId, setOcrJobId] = useState<string | undefined>(undefined);
-  const [dailyBatchItems, setDailyBatchItems] = useState<
-    Array<{ group: LabDailyBreakGroupDraft; targetSampleId: string }>
-  >([]);
-
-  const normalizeCode = (code: string) => toEnglishNumber(code.trim()).toUpperCase();
-
-  const handleOcrApply = (result: DocumentOcrApplyPayload) => {
-    if (result.validated.docType === 'LAB_DAILY_BREAK_LOG') {
-      const grouped = mapLabDailyBreakLogToGroupedDrafts(result.validated);
-      if (grouped.length === 0) return;
-      const mapped = grouped.map((group) => {
-        const norm = normalizeCode(group.sampleCode);
-        const match = samples.find((s) => normalizeCode(s.sampleCode) === norm);
-        return { group, targetSampleId: match?.id ?? '' };
-      });
-      setDailyBatchItems(mapped);
-      setSubTab('breaks');
-      toast.success(`${toPersianNumber(mapped.length)} سری شکست از دفتر روزانه آماده ثبت شد`);
-      return;
-    }
-
-    if (result.validated.docType !== 'LAB_BREAK_SHEET') return;
-    const draft = mapLabBreakSheetToBreakTestDraft(result.validated);
-    if (draft.operatorName) {
-      setOperatorName(draft.operatorName);
-    }
-    if (draft.machineCode) {
-      setMachineCode(draft.machineCode);
-    }
-    if (draft.specimens && draft.specimens.length > 0) {
-      setSpecimens(
-        draft.specimens.map((sp) => ({
-          weightKg: sp.weightKg != null ? String(sp.weightKg) : '',
-          loadKn: sp.loadKn != null ? String(sp.loadKn) : '',
-          strengthMpa: sp.strengthMpa > 0 ? String(sp.strengthMpa) : '',
-        })),
-      );
-    }
-    toast.success('نتایج برگه شکست در فرم بارگذاری شد');
-  };
 
   const assignmentByOrderId = useMemo(() => {
     const map = new Map<string, SiteAssignment>();
@@ -267,29 +216,7 @@ export function LabTestingConsole({
   };
 
   return (
-    <Stack
-      spacing={2}
-      onTouchStart={(e) => {
-        if (e.touches.length !== 1) return;
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-        labSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      }}
-      onTouchEnd={(e) => {
-        if (!labSwipeRef.current || e.changedTouches.length !== 1) return;
-        const dx = e.changedTouches[0].clientX - labSwipeRef.current.x;
-        const dy = e.changedTouches[0].clientY - labSwipeRef.current.y;
-        labSwipeRef.current = null;
-        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-        const order: LabSubTab[] = ['pickup', 'breaks', 'archive'];
-        const idx = order.indexOf(subTab);
-        const nextIdx = idx + (dx < 0 ? 1 : -1);
-        if (nextIdx >= 0 && nextIdx < order.length) {
-          e.stopPropagation();
-          setSubTab(order[nextIdx]);
-        }
-      }}
-    >
+    <Stack spacing={2}>
       {/* Sub-navigation Strip */}
       <Card
         sx={{
@@ -307,30 +234,15 @@ export function LabTestingConsole({
               آزمایشگاه کارخانه و شکست نمونه‌ها
             </Typography>
           </Stack>
-          <Stack direction="row" spacing={0.75} alignItems="center">
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => {
-                setOcrDocType('LAB_DAILY_BREAK_LOG');
-                setOcrJobId(undefined);
-                setOcrOpen(true);
-              }}
-              startIcon={<Iconify icon="ph:camera-plus" width={15} />}
-              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.1, fontSize: 11.5 }}
-            >
-              اسکن دفتر روزانه شکست
-            </Button>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={onRefresh}
-              startIcon={<Iconify icon="ph:arrows-clockwise" width={15} />}
-              sx={precisionSecondaryButtonSx(p)}
-            >
-              به‌روزرسانی
-            </Button>
-          </Stack>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={onRefresh}
+            startIcon={<Iconify icon="ph:arrows-clockwise" width={15} />}
+            sx={precisionSecondaryButtonSx(p)}
+          >
+            به‌روزرسانی
+          </Button>
         </Stack>
 
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
@@ -354,7 +266,7 @@ export function LabTestingConsole({
               sx={{
                 ...precisionBrandChipButtonSx(p, subTab === tab.key),
                 minHeight: 38,
-                fontSize: 12,
+                fontSize: 12.5,
                 px: 1,
                 textAlign: 'center',
               }}
@@ -375,6 +287,40 @@ export function LabTestingConsole({
           </Card>
         ) : (
           <Stack spacing={1.25}>
+            {awaitingPickup.length > 1 && (
+              <Button
+                variant="contained"
+                fullWidth
+                disabled={batchCollecting}
+                onClick={async () => {
+                  const targets = awaitingPickup.filter((s): s is SiteSample & { id: string } => Boolean(s.id));
+                  if (targets.length === 0) return;
+                  setBatchCollecting(true);
+                  let done = 0;
+                  try {
+                    for (const smp of targets) {
+                      await onMarkCollected(smp.id);
+                      done += 1;
+                    }
+                    toast.success(`${toPersianNumber(done)} نمونه یکجا وارد حوضچه آزمایشگاه شد`);
+                  } finally {
+                    setBatchCollecting(false);
+                  }
+                }}
+                startIcon={
+                  batchCollecting ? (
+                    <CircularProgress size={16} color="inherit" />
+                  ) : (
+                    <Iconify icon="ph:check-circle-fill" width={18} />
+                  )
+                }
+                sx={{ ...precisionPrimaryButtonSx(p), minHeight: 44 }}
+              >
+                {batchCollecting
+                  ? 'در حال تحویل گروهی...'
+                  : `تحویل یکجای همه نمونه‌ها (${toPersianNumber(awaitingPickup.length)} مورد)`}
+              </Button>
+            )}
             {awaitingPickup.map((smp) => {
               const as = assignmentByOrderId.get(smp.orderId);
               const sampleId = smp.id || smp.clientId || smp.sampleCode;
@@ -435,110 +381,6 @@ export function LabTestingConsole({
       {/* Sub-tab 2: 3, 7, 28 day Compression Breaks */}
       {subTab === 'breaks' && (
         <Stack spacing={1.25}>
-          <OcrQueueBanner
-            docTypes={['LAB_DAILY_BREAK_LOG', 'LAB_BREAK_SHEET']}
-            onOpenJob={(job) => {
-              setOcrDocType(job.docType === 'LAB_DAILY_BREAK_LOG' ? 'LAB_DAILY_BREAK_LOG' : 'LAB_BREAK_SHEET');
-              setOcrJobId(job.id);
-              setOcrOpen(true);
-            }}
-          />
-
-          {dailyBatchItems.length > 0 && (
-            <Card
-              sx={{
-                p: 1.5,
-                borderRadius: '14px',
-                bgcolor: p.tones.brand.bg,
-                border: `1px solid ${p.tones.brand.border}`,
-                boxShadow: 'none',
-              }}
-            >
-              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
-                <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
-                  دسته شکست روزانه اسکن‌شده ({toPersianNumber(dailyBatchItems.length)} سری)
-                </Typography>
-                <Button size="small" variant="text" onClick={() => setDailyBatchItems([])} sx={{ fontSize: 11 }}>
-                  بستن
-                </Button>
-              </Stack>
-              <Stack spacing={0.85}>
-                {dailyBatchItems.map((item, idx) => {
-                  const matchedSample = samples.find((s) => s.id === item.targetSampleId);
-                  return (
-                    <Box
-                      key={`${item.group.sampleCode}-${item.group.ageDays}-${idx}`}
-                      sx={{
-                        p: 1,
-                        borderRadius: '10px',
-                        bgcolor: p.surface,
-                        border: `1px solid ${matchedSample ? p.tones.success.border : p.tones.warning.border}`,
-                        display: 'flex',
-                        flexDirection: { xs: 'column', sm: 'row' },
-                        alignItems: { xs: 'stretch', sm: 'center' },
-                        justifyContent: 'space-between',
-                        gap: 1,
-                      }}
-                    >
-                      <Box>
-                        <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary, display: 'block' }}>
-                          {toPersianNumber(item.group.sampleCode)} · {toPersianNumber(item.group.ageDays)} روزه · میانگین {toPersianNumber(item.group.meanStrengthMpa)} MPa
-                        </Typography>
-                        <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10.5 }}>
-                          {toPersianNumber(item.group.specimens.length)} آزمونه · {matchedSample ? 'تطبیق خودکار با نمونه ✓' : 'نیازمند انتخاب نمونه مقصد'}
-                        </Typography>
-                      </Box>
-                      <Stack direction="row" spacing={0.75} alignItems="center">
-                        <TextField
-                          select
-                          size="small"
-                          label="نمونه مقصد"
-                          value={item.targetSampleId}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDailyBatchItems((prev) =>
-                              prev.map((row, i) => (i === idx ? { ...row, targetSampleId: val } : row)),
-                            );
-                          }}
-                          sx={{ minWidth: 150 }}
-                        >
-                          {samples.map((s) => (
-                            <MenuItem key={s.id || s.sampleCode} value={s.id || ''}>
-                              {toPersianNumber(s.sampleCode)} ({toPersianNumber(s.plateNumber)})
-                            </MenuItem>
-                          ))}
-                        </TextField>
-                        <Button
-                          size="small"
-                          variant="contained"
-                          disabled={!matchedSample}
-                          onClick={() => {
-                            if (!matchedSample) return;
-                            setBreakSample(matchedSample);
-                            setBreakAgeDays(item.group.ageDays);
-                            if (item.group.operatorName) setOperatorName(item.group.operatorName);
-                            if (item.group.machineCode) setMachineCode(item.group.machineCode);
-                            setSpecimens(
-                              item.group.specimens.map((sp) => ({
-                                weightKg: sp.weightKg != null ? String(sp.weightKg) : '',
-                                loadKn: sp.loadKn != null ? String(sp.loadKn) : '',
-                                strengthMpa: sp.strengthMpa > 0 ? String(sp.strengthMpa) : '',
-                              })),
-                            );
-                            setNotes('');
-                          }}
-                          sx={{ ...precisionPrimaryButtonSx(p), minHeight: 34, px: 1.25, fontSize: 11 }}
-                        >
-                          باز کردن و امضای شکست
-                        </Button>
-                      </Stack>
-                    </Box>
-                  );
-                })}
-              </Stack>
-            </Card>
-          )}
-
           {samples.length === 0 ? (
             <Card sx={{ p: 3, textAlign: 'center', borderRadius: '14px', bgcolor: p.surface, border: `1px solid ${p.border}` }}>
               <Typography variant="body2" sx={{ color: p.textSecondary }}>
@@ -620,7 +462,7 @@ export function LabTestingConsole({
                                 <Typography
                                   variant="caption"
                                   sx={{
-                                    fontSize: 10.5,
+                                    fontSize: 12,
                                     fontWeight: 700,
                                     color: overdue ? p.tones.warning.fg : p.textSecondary,
                                   }}
@@ -655,45 +497,101 @@ export function LabTestingConsole({
           ) : (
             <Stack spacing={1}>
               {samples.map((smp) => {
-                const d3 = smp.breakTests?.find((b) => b.ageDays === 3)?.compressiveStrengthMpa;
-                const d7 = smp.breakTests?.find((b) => b.ageDays === 7)?.compressiveStrengthMpa;
-                const d28 = smp.breakTests?.find((b) => b.ageDays === 28)?.compressiveStrengthMpa;
+                const as = assignmentByOrderId.get(smp.orderId);
+                const grade = as?.orderSummary?.concreteGrade || as?.order?.concreteGrade || null;
+                const targetMpa = parseTargetStrengthMpa(grade, as?.orderSummary?.targetStrengthMpa);
+                const customerName =
+                  as?.orderSummary?.customerName || smp.orderSummary?.customerName || `سفارش ${toPersianNumber(smp.orderId)}`;
+                const t3 = smp.breakTests?.find((b) => b.ageDays === 3);
+                const t7 = smp.breakTests?.find((b) => b.ageDays === 7);
+                const t28 = smp.breakTests?.find((b) => b.ageDays === 28);
+                const latestTest = t28 ?? t7 ?? t3 ?? null;
                 return (
                   <Box
                     key={smp.id || smp.sampleCode}
                     sx={{
-                      p: 1.25,
+                      p: 1.35,
                       borderRadius: '12px',
-                      border: `1px solid ${p.border}`,
+                      border: `1px solid ${
+                        latestTest
+                          ? latestTest.passed === false
+                            ? p.tones.danger.border
+                            : p.tones.success.border
+                          : p.border
+                      }`,
                       bgcolor: p.surfaceSubtle,
-                      display: 'grid',
-                      gridTemplateColumns: '1.2fr repeat(3, 1fr)',
-                      alignItems: 'center',
+                      display: 'flex',
+                      flexDirection: 'column',
                       gap: 1,
                     }}
                   >
-                    <Box sx={{ minWidth: 0 }}>
-                      <Typography variant="body2" fontWeight={800} noWrap sx={{ color: p.textPrimary }}>
-                        {toPersianNumber(smp.sampleCode)}
-                      </Typography>
-                      <Typography variant="caption" noWrap sx={{ color: p.textMuted, display: 'block' }}>
-                        {toPersianNumber(smp.plateNumber)}
-                      </Typography>
-                    </Box>
-                    {[
-                      { label: '۳ روزه', val: d3 },
-                      { label: '۷ روزه', val: d7 },
-                      { label: '۲۸ روزه', val: d28 },
-                    ].map((col) => (
-                      <Box key={col.label} sx={{ textAlign: 'center' }}>
-                        <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10, display: 'block' }}>
-                          {col.label}
-                        </Typography>
-                        <Typography variant="body2" fontWeight={800} sx={{ color: col.val ? p.tones.brand.fg : p.textMuted }}>
-                          {col.val ? `${toPersianNumber(col.val)}` : '—'}
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Stack direction="row" spacing={0.6} alignItems="center" flexWrap="wrap" useFlexGap>
+                          <Typography variant="body2" fontWeight={800} sx={{ color: p.textPrimary }}>
+                            {toPersianNumber(smp.sampleCode)}
+                          </Typography>
+                          {grade && (
+                            <PrecisionStatusPill
+                              label={`${toPersianNumber(grade)}${targetMpa ? ` (${toPersianNumber(targetMpa)} MPa)` : ''}`}
+                              tone="brand"
+                              isDark={isDark}
+                              hideDot
+                              dense
+                            />
+                          )}
+                        </Stack>
+                        <Typography variant="caption" noWrap sx={{ color: p.textMuted, display: 'block', mt: 0.25 }}>
+                          {customerName} · {toPersianNumber(smp.plateNumber)}
                         </Typography>
                       </Box>
-                    ))}
+
+                      {latestTest && (
+                        <PrecisionStatusPill
+                          label={latestTest.passed === false ? 'مردود' : 'قبول'}
+                          tone={latestTest.passed === false ? 'danger' : 'success'}
+                          isDark={isDark}
+                          dense
+                        />
+                      )}
+                    </Stack>
+
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.75 }}>
+                      {[
+                        { label: '۳ روزه', test: t3 },
+                        { label: '۷ روزه', test: t7 },
+                        { label: '۲۸ روزه', test: t28 },
+                      ].map((col) => (
+                        <Box
+                          key={col.label}
+                          sx={{
+                            py: 0.6,
+                            px: 0.5,
+                            borderRadius: '8px',
+                            bgcolor: p.surface,
+                            border: `1px solid ${p.border}`,
+                            textAlign: 'center',
+                          }}
+                        >
+                          <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 12, display: 'block' }}>
+                            {col.label}
+                          </Typography>
+                          <Typography
+                            variant="body2"
+                            fontWeight={800}
+                            sx={{
+                              color: col.test
+                                ? col.test.passed === false
+                                  ? p.tones.danger.fg
+                                  : p.tones.success.fg
+                                : p.textMuted,
+                            }}
+                          >
+                            {col.test ? `${toPersianNumber(col.test.compressiveStrengthMpa)}` : '—'}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
                   </Box>
                 );
               })}
@@ -709,35 +607,12 @@ export function LabTestingConsole({
         </Box>
         <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
           <span>ثبت شکست {toPersianNumber(breakAgeDays)} روزه — {toPersianNumber(breakSample?.sampleCode || '')}</span>
-          <Stack direction="row" spacing={0.75} alignItems="center">
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => {
-                setOcrDocType('LAB_BREAK_SHEET');
-                setOcrJobId(undefined);
-                setOcrOpen(true);
-              }}
-              startIcon={<Iconify icon="ph:camera-plus" width={14} />}
-              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.1, fontSize: 11 }}
-            >
-              اسکن برگه شکست جک
-            </Button>
-            <IconButton size="small" onClick={() => setBreakSample(null)} aria-label="بستن">
-              <Iconify icon="ph:x" width={18} />
-            </IconButton>
-          </Stack>
+          <IconButton size="small" onClick={() => setBreakSample(null)} aria-label="بستن">
+            <Iconify icon="ph:x" width={18} />
+          </IconButton>
         </DialogTitle>
         <DialogContent dividers sx={{ borderColor: p.border }}>
           <Stack spacing={1.5} sx={{ pt: 0.5 }}>
-            <OcrQueueBanner
-              docTypes={['LAB_BREAK_SHEET']}
-              orderId={breakSample?.orderId}
-              onOpenJob={(job) => {
-                setOcrJobId(job.id);
-                setOcrOpen(true);
-              }}
-            />
             <Stack direction="row" spacing={1}>
               <TextField
                 size="small"
@@ -886,17 +761,6 @@ export function LabTestingConsole({
         saving={savingBreak}
         onClose={() => setPendingBreakPayload(null)}
         onConfirm={handleConfirmSignedBreak}
-      />
-      <DocumentOcrModal
-        open={ocrOpen}
-        docType={ocrDocType}
-        orderId={breakSample?.orderId}
-        initialJobId={ocrJobId}
-        onClose={() => {
-          setOcrOpen(false);
-          setOcrJobId(undefined);
-        }}
-        onApply={handleOcrApply}
       />
     </Stack>
   );

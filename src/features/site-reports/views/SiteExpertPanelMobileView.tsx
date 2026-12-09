@@ -32,7 +32,7 @@ import {
 } from '@/shared/theme/precision-ui';
 import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import { displayDate } from '@/features/orders/utils/display';
-import { toPersianNumber } from '@/lib/utils/persian-utils';
+import { toEnglishNumber, toPersianNumber } from '@/lib/utils/persian-utils';
 import { isLocalDemoMode } from '@/shared/api/client';
 import { notifyApiError } from '@/shared/api/parse-api-error';
 import { startOcrQueueAutoSync } from '@/features/document-ocr';
@@ -118,11 +118,10 @@ export function SiteExpertPanelMobileView() {
   const [recentSamples, setRecentSamples] = useState<SiteSample[]>([]);
   const [allSamples, setAllSamples] = useState<SiteSample[]>([]);
   const [recentReports, setRecentReports] = useState<SiteReport[]>([]);
-  const [siteStep, setSiteStep] = useState<0 | 1 | 2>(0);
+  const [siteStep, setSiteStep] = useState<0 | 1 | 2 | 3>(0);
   const [reportSection, setReportSection] = useState<'app' | 'ocr'>('app');
   const [samplingInitialPlate, setSamplingInitialPlate] = useState<string>('');
   const [savingChecklist, setSavingChecklist] = useState(false);
-  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
   const [navSlotEl, setNavSlotEl] = useState<HTMLElement | null>(null);
   const localMode = isLocalDemoMode();
@@ -439,6 +438,39 @@ export function SiteExpertPanelMobileView() {
     return pickupCount + dueBreakCount;
   }, [allSamples]);
 
+  const nextSequentialSampleCode = useMemo(() => {
+    let maxNum = 1000;
+    let bestPrefix = 'SMP-';
+    let bestPad = 4;
+    for (const s of allSamples) {
+      const eng = toEnglishNumber((s.sampleCode || '').trim());
+      const match = eng.match(/^(.*?)(\d+)$/);
+      if (match) {
+        const num = Number(match[2]);
+        if (Number.isFinite(num) && num >= maxNum) {
+          maxNum = num;
+          bestPrefix = match[1];
+          bestPad = match[2].length;
+        }
+      }
+    }
+    return `${bestPrefix}${String(maxNum + 1).padStart(bestPad, '0')}`;
+  }, [allSamples]);
+
+  const takenMoldsForOrder = useMemo(
+    () => recentSamples.reduce((sum, s) => sum + (Number(s.cubeCount) || 0), 0),
+    [recentSamples],
+  );
+
+  const dispatchedTrucksSum = useMemo(
+    () =>
+      (selectedAssignment?.dispatchedTrucks ?? []).reduce(
+        (sum, t) => sum + (Number(t.plannedVolumeM3) || 0),
+        0,
+      ),
+    [selectedAssignment?.dispatchedTrucks],
+  );
+
   const navItems = [
     { label: 'سفارش‌ها', mobileLabel: 'سفارش‌ها', icon: 'ph:calendar-blank-fill', count: assignments.length },
     { label: 'عملیات کارگاه', mobileLabel: 'کارگاه', icon: 'ph:drop-fill', count: 0 },
@@ -749,7 +781,7 @@ export function SiteExpertPanelMobileView() {
               size="small"
               variant="outlined"
               onClick={() => switchTab(0)}
-              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.25, fontSize: 11.5, flexShrink: 0 }}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 32, px: 1.25, fontSize: 12.5, flexShrink: 0 }}
             >
               تغییر سفارش
             </Button>
@@ -766,32 +798,6 @@ export function SiteExpertPanelMobileView() {
         <Box
           key={activeTab}
           className="page-enter"
-          onTouchStart={(e) => {
-            if (e.touches.length !== 1) return;
-            const tag = (e.target as HTMLElement | null)?.tagName;
-            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'CANVAS') return;
-            swipeStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-          }}
-          onTouchEnd={(e) => {
-            if (!swipeStartRef.current || e.changedTouches.length !== 1) return;
-            const dx = e.changedTouches[0].clientX - swipeStartRef.current.x;
-            const dy = e.changedTouches[0].clientY - swipeStartRef.current.y;
-            swipeStartRef.current = null;
-            if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-            // In RTL: swipe left (dx < 0) = next, swipe right (dx > 0) = previous
-            const dir = dx < 0 ? 1 : -1;
-            if (activeTab === 1 && selectedAssignment) {
-              const nextStep = siteStep + dir;
-              if (nextStep >= 0 && nextStep <= 2) {
-                setSiteStep(nextStep as 0 | 1 | 2);
-                return;
-              }
-            }
-            const nextTab = activeTab + dir;
-            if (nextTab >= 0 && nextTab <= 3) {
-              switchTab(nextTab);
-            }
-          }}
         >
           {/* Tab 0: سفارش‌ها */}
           {activeTab === 0 && (
@@ -810,7 +816,7 @@ export function SiteExpertPanelMobileView() {
                     <ButtonBase
                       key={item.key}
                       onClick={() => setRange(item.key)}
-                      sx={{ ...precisionBrandChipButtonSx(p, range === item.key), minHeight: 32, px: 1.25, fontSize: 12 }}
+                      sx={{ ...precisionBrandChipButtonSx(p, range === item.key), minHeight: 32, px: 1.25, fontSize: 12.5 }}
                     >
                       {item.label}
                     </ButtonBase>
@@ -907,18 +913,70 @@ export function SiteExpertPanelMobileView() {
             </Stack>
           )}
 
-          {/* Tab 1: عملیات کارگاه (گام ۱ ابزار ← گام ۲ بتن‌ریزی ← گام ۳ نمونه‌گیری) */}
+          {/* Tab 1: عملیات کارگاه (گام ۱ ابزار ← گام ۲ بتن‌ریزی ← گام ۳ نمونه‌گیری ← گام ۴ پایان کار) */}
           {activeTab === 1 && (
-            <Stack spacing={2}>
+            <Stack spacing={1.5}>
               {selectedAssignment ? (
                 <>
-                  {/* 3-Step Horizontal Workflow Stepper */}
+                  {/* Live Target & Progress Micro-Strip */}
+                  {(() => {
+                    const targetGrade =
+                      selectedAssignment.orderSummary?.concreteGrade ||
+                      selectedAssignment.order?.concreteGrade ||
+                      '—';
+                    const targetSlump =
+                      selectedAssignment.orderSummary?.slumpMm ??
+                      selectedAssignment.order?.slumpMm;
+                    const plannedMolds =
+                      checklist.plannedMoldCount ??
+                      calculateSuggestedSampling(selectedAssignment.orderSummary?.volumeM3).totalMolds;
+                    const plannedTruckCount = selectedAssignment.dispatchedTrucks?.length ?? 0;
+
+                    return (
+                      <Box
+                        sx={{
+                          px: 1.35,
+                          py: 0.85,
+                          borderRadius: '12px',
+                          bgcolor: p.surfaceSubtle,
+                          border: `1px solid ${p.border}`,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: 1,
+                        }}
+                      >
+                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                          <Typography variant="caption" fontWeight={800} sx={{ color: p.tones.brand.fg }}>
+                            رده {toPersianNumber(targetGrade)}
+                          </Typography>
+                          {targetSlump != null && (
+                            <Typography variant="caption" fontWeight={700} sx={{ color: p.textSecondary }}>
+                              · اسلامپ هدف {toPersianNumber(targetSlump)}mm
+                            </Typography>
+                          )}
+                        </Stack>
+                        <Stack direction="row" spacing={1} alignItems="center">
+                          <Typography variant="caption" fontWeight={700} sx={{ color: p.textSecondary }}>
+                            تراک: {toPersianNumber(recentTruckChecks.length)}
+                            {plannedTruckCount > 0 ? `/${toPersianNumber(plannedTruckCount)}` : ''}
+                          </Typography>
+                          <Typography variant="caption" fontWeight={700} sx={{ color: p.textSecondary }}>
+                            · قالب: {toPersianNumber(takenMoldsForOrder)}/{toPersianNumber(plannedMolds)}
+                          </Typography>
+                        </Stack>
+                      </Box>
+                    );
+                  })()}
+
+                  {/* 4-Step Horizontal Workflow Stepper */}
                   <Box
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                      gap: 0.75,
-                      p: 0.75,
+                      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                      gap: 0.5,
+                      p: 0.65,
                       borderRadius: '14px',
                       bgcolor: p.surface,
                       border: `1px solid ${p.border}`,
@@ -926,9 +984,30 @@ export function SiteExpertPanelMobileView() {
                     }}
                   >
                     {[
-                      { step: 0 as const, label: '۱. ابزار و اعزام', icon: 'ph:list-checks-fill' },
-                      { step: 1 as const, label: '۲. ثبت بتن‌ریزی', icon: 'ph:drop-fill' },
-                      { step: 2 as const, label: '۳. نمونه‌گیری', icon: 'ph:cube-fill' },
+                      {
+                        step: 0 as const,
+                        label: '۱. ابزار',
+                        icon: 'ph:list-checks-fill',
+                        done: Boolean(checklist.signature || checklist.departedAt),
+                      },
+                      {
+                        step: 1 as const,
+                        label: '۲. بتن‌ریزی',
+                        icon: 'ph:drop-fill',
+                        done: recentTruckChecks.length > 0,
+                      },
+                      {
+                        step: 2 as const,
+                        label: '۳. نمونه‌گیری',
+                        icon: 'ph:cube-fill',
+                        done: recentSamples.length > 0,
+                      },
+                      {
+                        step: 3 as const,
+                        label: '۴. پایان کار',
+                        icon: 'ph:certificate',
+                        done: recentReports.length > 0,
+                      },
                     ].map((sItem) => {
                       const active = siteStep === sItem.step;
                       return (
@@ -937,14 +1016,18 @@ export function SiteExpertPanelMobileView() {
                           onClick={() => setSiteStep(sItem.step)}
                           sx={{
                             ...precisionBrandChipButtonSx(p, active),
-                            minHeight: 40,
-                            gap: 0.6,
-                            fontSize: 12,
-                            px: 0.75,
+                            minHeight: 38,
+                            gap: 0.45,
+                            fontSize: 12.5,
+                            px: 0.5,
                           }}
                         >
-                          <Iconify icon={sItem.icon} width={16} />
-                          <span>{sItem.label}</span>
+                          <Iconify
+                            icon={sItem.done && !active ? 'ph:check-circle-fill' : sItem.icon}
+                            width={15}
+                            sx={sItem.done && !active ? { color: p.tones.success.fg } : undefined}
+                          />
+                          <Typography component="span" variant="inherit" noWrap>{sItem.label}</Typography>
                         </ButtonBase>
                       );
                     })}
@@ -997,6 +1080,13 @@ export function SiteExpertPanelMobileView() {
                       orderId={selectedAssignment.orderId}
                       assignmentId={selectedAssignment.id}
                       initialPlateNumber={samplingInitialPlate}
+                      initialAmbientTempC={recentTruckChecks[0]?.ambientTempC ?? null}
+                      initialLocationName={
+                        checklist.sectionType ||
+                        selectedAssignment.orderSummary?.destinationTitle ||
+                        null
+                      }
+                      suggestedNextSampleCode={nextSequentialSampleCode}
                       suggestedMoldCount={
                         checklist.plannedMoldCount ??
                         calculateSuggestedSampling(selectedAssignment.orderSummary?.volumeM3).totalMolds
@@ -1004,8 +1094,31 @@ export function SiteExpertPanelMobileView() {
                       concreteGrade={selectedAssignment.orderSummary?.concreteGrade ?? selectedAssignment.order?.concreteGrade}
                       dispatchedTrucks={selectedAssignment.dispatchedTrucks ?? []}
                       onSaved={handleSaveSample}
-                      onRecordBreakTest={handleRecordBreakTest}
                       recentSamples={recentSamples}
+                    />
+                  )}
+
+                  {siteStep === 3 && (
+                    <SiteFinalReportForm
+                      key={`rep-${selectedAssignment.id}`}
+                      orderId={selectedAssignment.orderId}
+                      assignmentId={selectedAssignment.id}
+                      defaultDeliveredVolumeM3={
+                        selectedAssignment.orderSummary?.volumeM3 ??
+                        (dispatchedTrucksSum > 0 ? dispatchedTrucksSum : null)
+                      }
+                      defaultEmptyCylindersCount={Math.max(
+                        0,
+                        (checklist.plannedMoldCount ??
+                          calculateSuggestedSampling(selectedAssignment.orderSummary?.volumeM3).totalMolds) -
+                          takenMoldsForOrder,
+                      )}
+                      recentReports={recentReports}
+                      onSaved={handleSaveReport}
+                      onOpenExport={() => {
+                        setReportSection('app');
+                        switchTab(3);
+                      }}
                     />
                   )}
                 </>
@@ -1128,18 +1241,30 @@ export function SiteExpertPanelMobileView() {
                 />
               ) : selectedAssignment ? (
                 <>
+                  {recentReports.length === 0 && (
+                    <TenantInfoAlert severity="info">
+                      <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} justifyContent="space-between" spacing={1}>
+                        <span>گزارش پایان کار این سفارش هنوز ثبت نشده است.</span>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          onClick={() => {
+                            setSiteStep(3);
+                            switchTab(1);
+                          }}
+                          startIcon={<Iconify icon="ph:certificate" width={16} />}
+                          sx={{ ...precisionPrimaryButtonSx(p), minHeight: 34, px: 1.5, fontSize: 12.5, flexShrink: 0 }}
+                        >
+                          تکمیل گزارش پایان بتن‌ریزی
+                        </Button>
+                      </Stack>
+                    </TenantInfoAlert>
+                  )}
                   <ReportExportCenter
                     assignment={selectedAssignment}
                     truckChecks={recentTruckChecks}
                     samples={recentSamples}
                     reports={recentReports}
-                  />
-                  <SiteFinalReportForm
-                    key={`rep-${selectedAssignment.id}`}
-                    orderId={selectedAssignment.orderId}
-                    assignmentId={selectedAssignment.id}
-                    recentReports={recentReports}
-                    onSaved={handleSaveReport}
                   />
                 </>
               ) : (
@@ -1296,7 +1421,7 @@ export function SiteExpertPanelMobileView() {
                         component="span"
                         noWrap
                         sx={{
-                          fontSize: 10.5,
+                          fontSize: 12,
                           lineHeight: 1.15,
                           fontWeight: active ? 900 : 600,
                           color: 'inherit',

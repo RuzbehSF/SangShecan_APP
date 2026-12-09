@@ -201,7 +201,7 @@ export function CreateLocalOrderDialog({ open, onClose, onCreated }: Props) {
             size="small"
             variant="outlined"
             onClick={fillDemoPreset}
-            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.25, fontSize: 11 }}
+            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 30, px: 1.25, fontSize: 12.5 }}
           >
             نمونه آماده
           </Button>

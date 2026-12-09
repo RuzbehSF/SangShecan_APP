@@ -20,6 +20,14 @@ import type { SiteAssignment, SiteReport, SiteSample, TruckCheck } from '../type
 import { buildPrintableReportHtml, getStageTitle, PRINTABLE_REPORT_CSS } from '../utils/pdfReportBuilder';
 import { downloadStageXlsx, type ReportExportStage } from '../utils/xlsxExporter';
 
+declare global {
+  interface Window {
+    OrbitNativePrint?: {
+      printHtml: (html: string, jobName: string) => void;
+    };
+  }
+}
+
 interface Props {
   assignment: SiteAssignment;
   truckChecks: TruckCheck[];
@@ -48,6 +56,12 @@ export function ReportExportCenter({ assignment, truckChecks, samples, reports }
 
   const printableHtml = useMemo(() => buildPrintableReportHtml(payload), [payload]);
 
+  const fullDocHtml = useMemo(
+    () =>
+      `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"/><title>${getStageTitle(stage)}</title><style>${PRINTABLE_REPORT_CSS}</style></head><body>${printableHtml}</body></html>`,
+    [printableHtml, stage],
+  );
+
   const handleDownloadXlsx = () => {
     try {
       const fileName = downloadStageXlsx(payload);
@@ -57,21 +71,39 @@ export function ReportExportCenter({ assignment, truckChecks, samples, reports }
     }
   };
 
-  const handleDownloadPrintableHtml = () => {
-    const docHtml = `<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8"/><title>${getStageTitle(stage)}</title><style>${PRINTABLE_REPORT_CSS}</style></head><body>${printableHtml}</body></html>`;
-    const blob = new Blob([docHtml], { type: 'text/html;charset=utf-8' });
+  const handleDownloadPrintableHtml = async () => {
+    const fileName = `ORBIT-LAB-${assignment.orderSummary?.orderNumber || assignment.orderId}-${stage}.html`;
+    const blob = new Blob([fullDocHtml], { type: 'text/html;charset=utf-8' });
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const file = new File([blob], fileName, { type: 'text/html' });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: getStageTitle(stage) });
+          return;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ORBIT-LAB-${assignment.orderSummary?.orderNumber || assignment.orderId}-${stage}.html`;
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-    toast.success('نسخه چاپی قابل ذخیره آماده شد');
+    toast.success('نسخه قابل چاپ ذخیره شد');
   };
 
   const handlePrint = () => {
+    const jobName = `ORBIT-LAB-${assignment.orderSummary?.orderNumber || assignment.orderId}-${stage}`;
+    if (typeof window !== 'undefined' && window.OrbitNativePrint?.printHtml) {
+      window.OrbitNativePrint.printHtml(fullDocHtml, jobName);
+      return;
+    }
     window.print();
   };
 
@@ -191,12 +223,32 @@ export function ReportExportCenter({ assignment, truckChecks, samples, reports }
             dangerouslySetInnerHTML={{ __html: printableHtml }}
           />
         </DialogContent>
-        <DialogActions sx={{ gap: 1, flexWrap: 'wrap' }}>
-          <Button onClick={() => setPreviewOpen(false)}>بستن</Button>
-          <Button variant="outlined" onClick={handleDownloadPrintableHtml} startIcon={<Iconify icon="ph:download-simple-fill" width={17} />}>
-            ذخیره فایل قابل چاپ
+        <DialogActions
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: 1,
+            px: 2,
+            py: 1.5,
+            borderTop: `1px solid ${p.border}`,
+          }}
+        >
+          <Button
+            variant="outlined"
+            fullWidth
+            onClick={() => void handleDownloadPrintableHtml()}
+            startIcon={<Iconify icon="ph:download-simple-fill" width={17} />}
+            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 44, fontSize: 13, whiteSpace: 'nowrap' }}
+          >
+            ذخیره فایل چاپی
           </Button>
-          <Button variant="contained" onClick={handlePrint} startIcon={<Iconify icon="ph:printer-fill" width={17} />} sx={precisionPrimaryButtonSx(p)}>
+          <Button
+            variant="contained"
+            fullWidth
+            onClick={handlePrint}
+            startIcon={<Iconify icon="ph:printer-fill" width={17} />}
+            sx={{ ...precisionPrimaryButtonSx(p), minHeight: 44, fontSize: 13, whiteSpace: 'nowrap', m: '0 !important' }}
+          >
             چاپ / ذخیره PDF
           </Button>
         </DialogActions>

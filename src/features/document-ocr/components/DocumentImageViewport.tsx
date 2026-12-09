@@ -132,7 +132,7 @@ export function DocumentImageViewport({ imageDataUrl, alt = 'پیش‌نمایش
                   px: 0.85,
                   py: 0.35,
                   borderRadius: '7px',
-                  fontSize: 11,
+                  fontSize: 12.5,
                   fontWeight: active ? 800 : 600,
                   bgcolor: active ? p.tones.brand.bg : 'transparent',
                   color: active ? p.tones.brand.fg : p.textSecondary,
@@ -220,7 +220,7 @@ export function DocumentImageViewport({ imageDataUrl, alt = 'پیش‌نمایش
               borderRadius: '6px',
               bgcolor: 'rgba(15, 23, 42, 0.72)',
               color: '#FFFFFF',
-              fontSize: 10,
+              fontSize: 12,
               pointerEvents: 'none',
             }}
           >

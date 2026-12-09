@@ -114,11 +114,14 @@ textarea {
     background: #ffffff !important;
   }
 
-  #root {
+  #root,
+  body > *:not(#orbit-print-root) {
     display: none !important;
   }
 
   #orbit-print-root {
     display: block !important;
+    position: static !important;
+    width: 100% !important;
   }
 }

@@ -14,7 +14,39 @@ import { Iconify } from '@/components/ui/iconify';
 import { useAuthContext } from '@/features/auth/AuthContext';
 import { useTenantPageTheme } from '@/features/tenant-panel/context/tenant-theme-context';
 import { getPrecisionPalette, precisionPrimaryButtonSx, precisionSecondaryButtonSx } from '@/shared/theme/precision-ui';
+import { PrecisionStatusPill } from '@/shared/components/precision/PrecisionStatusPill';
 import type { DigitalSignatureRecord } from '../types';
+
+const SESSION_SIG_KEY = 'orbit_lab_cached_sig_v1';
+let memoryCachedSignature: { signerName: string; dataUrl: string } | null = null;
+
+function loadCachedSignature(): { signerName: string; dataUrl: string } | null {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = window.sessionStorage.getItem(SESSION_SIG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { signerName?: string; dataUrl?: string };
+        if (parsed?.dataUrl) {
+          return { signerName: parsed.signerName || '', dataUrl: parsed.dataUrl };
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return memoryCachedSignature;
+}
+
+function saveCachedSignature(sig: { signerName: string; dataUrl: string }): void {
+  memoryCachedSignature = sig;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(SESSION_SIG_KEY, JSON.stringify(sig));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface Props {
   open: boolean;
@@ -51,10 +83,15 @@ export function SignaturePadModal({
 
   const [signerName, setSignerName] = useState(resolvedDefaultSigner);
   const [hasStroke, setHasStroke] = useState(false);
+  const [cachedSig, setCachedSig] = useState<{ signerName: string; dataUrl: string } | null>(null);
+  const [useCachedMode, setUseCachedMode] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setSignerName(resolvedDefaultSigner);
+      const existing = loadCachedSignature();
+      setCachedSig(existing);
+      setUseCachedMode(Boolean(existing));
+      setSignerName(existing?.signerName || resolvedDefaultSigner);
       setHasStroke(false);
     }
   }, [open, resolvedDefaultSigner]);
@@ -79,10 +116,10 @@ export function SignaturePadModal({
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || useCachedMode) return;
     const timer = setTimeout(initCanvas, 60);
     return () => clearTimeout(timer);
-  }, [open]);
+  }, [open, useCachedMode]);
 
   const getLocalPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
@@ -151,11 +188,24 @@ export function SignaturePadModal({
   };
 
   const handleSaveSignature = async () => {
+    const finalSignerName = signerName.trim() || resolvedDefaultSigner;
+    if (useCachedMode && cachedSig) {
+      saveCachedSignature({ signerName: finalSignerName, dataUrl: cachedSig.dataUrl });
+      await onConfirm({
+        signerName: finalSignerName,
+        dataUrl: cachedSig.dataUrl,
+        signedAt: new Date().toISOString(),
+        stageLabel: stageLabel ?? null,
+      });
+      return;
+    }
+
     const canvas = canvasRef.current;
     if (!canvas || !hasStroke) return;
     const dataUrl = canvas.toDataURL('image/png');
+    saveCachedSignature({ signerName: finalSignerName, dataUrl });
     await onConfirm({
-      signerName: signerName.trim() || resolvedDefaultSigner,
+      signerName: finalSignerName,
       dataUrl,
       signedAt: new Date().toISOString(),
       stageLabel: stageLabel ?? null,
@@ -190,79 +240,134 @@ export function SignaturePadModal({
             fullWidth
           />
 
-          <Box
-            sx={{
-              position: 'relative',
-              borderRadius: '14px',
-              border: `1.5px dashed ${hasStroke ? p.tones.brand.fg : p.borderStrong}`,
-              bgcolor: '#FFFFFF',
-              overflow: 'hidden',
-              height: 190,
-            }}
-          >
-            <canvas
-              ref={canvasRef}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
-              style={{
-                width: '100%',
-                height: '100%',
-                display: 'block',
-                touchAction: 'none',
-                cursor: 'crosshair',
-              }}
-            />
-
-            {!hasStroke && (
-              <Typography
-                variant="caption"
+          {useCachedMode && cachedSig ? (
+            <Stack spacing={1}>
+              <Stack direction="row" justifyContent="space-between" alignItems="center">
+                <PrecisionStatusPill label="امضای ذخیره‌شدهٔ این نوبت" tone="success" isDark={isDark} dense />
+                <Button
+                  size="small"
+                  variant="text"
+                  onClick={() => setUseCachedMode(false)}
+                  sx={{ fontSize: 12.5, fontWeight: 700 }}
+                >
+                  رسم امضای جدید
+                </Button>
+              </Stack>
+              <Box
                 sx={{
-                  position: 'absolute',
-                  inset: 0,
+                  borderRadius: '14px',
+                  border: `1.5px solid ${p.tones.success.border}`,
+                  bgcolor: '#FFFFFF',
+                  height: 150,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  color: '#94A3B8',
-                  pointerEvents: 'none',
-                  fontWeight: 700,
+                  p: 1.5,
+                  overflow: 'hidden',
                 }}
               >
-                امضای خود را با کشیدن انگشت اینجا ثبت کنید
-              </Typography>
-            )}
+                <img
+                  src={cachedSig.dataUrl}
+                  alt="امضای ذخیره‌شده"
+                  style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                />
+              </Box>
+            </Stack>
+          ) : (
+            <Stack spacing={0.75}>
+              {cachedSig && (
+                <Stack direction="row" justifyContent="flex-end">
+                  <Button
+                    size="small"
+                    variant="text"
+                    onClick={() => setUseCachedMode(true)}
+                    sx={{ fontSize: 12.5, fontWeight: 700 }}
+                  >
+                    استفاده از امضای قبلی
+                  </Button>
+                </Stack>
+              )}
+              <Box
+                sx={{
+                  position: 'relative',
+                  borderRadius: '14px',
+                  border: `1.5px dashed ${hasStroke ? p.tones.brand.fg : p.borderStrong}`,
+                  bgcolor: '#FFFFFF',
+                  overflow: 'hidden',
+                  height: 190,
+                }}
+              >
+                <canvas
+                  ref={canvasRef}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'block',
+                    touchAction: 'none',
+                    cursor: 'crosshair',
+                  }}
+                />
 
-            <Box
-              sx={{
-                position: 'absolute',
-                left: 20,
-                right: 20,
-                bottom: 28,
-                borderBottom: '1px dashed #CBD5E1',
-                pointerEvents: 'none',
-              }}
-            />
-          </Box>
+                {!hasStroke && (
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#94A3B8',
+                      pointerEvents: 'none',
+                      fontWeight: 700,
+                    }}
+                  >
+                    امضای خود را با کشیدن انگشت اینجا ثبت کنید
+                  </Typography>
+                )}
+
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    left: 20,
+                    right: 20,
+                    bottom: 28,
+                    borderBottom: '1px dashed #CBD5E1',
+                    pointerEvents: 'none',
+                  }}
+                />
+              </Box>
+            </Stack>
+          )}
         </Stack>
       </DialogContent>
 
       <DialogActions sx={{ gap: 1 }}>
-        <Button
-          onClick={handleClear}
-          disabled={!hasStroke || saving}
-          sx={{ ...precisionSecondaryButtonSx(p), minHeight: 40, px: 1.5 }}
-        >
-          پاک‌کردن
-        </Button>
+        {!useCachedMode && (
+          <Button
+            onClick={handleClear}
+            disabled={!hasStroke || saving}
+            sx={{ ...precisionSecondaryButtonSx(p), minHeight: 40, px: 1.5 }}
+          >
+            پاک‌کردن
+          </Button>
+        )}
         <Button
           variant="contained"
-          disabled={!hasStroke || saving}
+          disabled={(!useCachedMode && !hasStroke) || saving}
           onClick={() => void handleSaveSignature()}
           startIcon={<Iconify icon="ph:seal-check-fill" width={17} />}
           sx={{ ...precisionPrimaryButtonSx(p), flex: 1, minHeight: 42 }}
         >
-          {saving ? 'در حال ثبت...' : 'تأیید و ثبت امضا'}
+          {saving
+            ? 'در حال ثبت...'
+            : useCachedMode
+              ? 'تأیید سریع با امضای ذخیره‌شده'
+              : 'تأیید و ثبت امضا'}
         </Button>
       </DialogActions>
     </Dialog>

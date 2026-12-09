@@ -4,7 +4,6 @@ import type { DigitalSignatureRecord, SiteAssignment, SiteReport, SiteSample, Tr
 import {
   calculateSuggestedSampling,
   calculateVolumeBalance,
-  DEFAULT_DISPATCH_TOOLS,
   parseTargetStrengthMpa,
 } from './qcCalculations';
 
@@ -374,33 +373,6 @@ function buildDispatchSheet(payload: ReportExportPayload): SheetDef {
     { value: `کل سفارش: ${vol ?? 0} m³`, tone: 'total' },
     { value: 0, formula: `SUM(D${truckStartRow}:D${truckEndRow})`, tone: 'total' },
   ]);
-
-  const toolsTitleIdx = rows.length;
-  rows.push([
-    { value: 'چک‌لیست تجهیزات اعزام', tone: 'title' },
-    { value: '', tone: 'title' },
-    { value: '', tone: 'title' },
-    { value: '', tone: 'title' },
-  ]);
-  merges.push({ sRow: toolsTitleIdx, sCol: 0, eRow: toolsTitleIdx, eCol: 3 });
-
-  rows.push([
-    { value: 'ردیف', tone: 'header' },
-    { value: 'ابزار', tone: 'header' },
-    { value: 'توضیح', tone: 'header' },
-    { value: 'وضعیت', tone: 'header' },
-  ]);
-
-  const checkedMap = assignment.checklistPrePour?.equipmentChecked ?? {};
-  DEFAULT_DISPATCH_TOOLS.forEach((tool, idx) => {
-    const ok = Boolean(checkedMap[tool.key]);
-    rows.push([
-      { value: idx + 1, tone: idx % 2 === 1 ? 'alt' : 'data' },
-      { value: tool.label, tone: idx % 2 === 1 ? 'alt' : 'data' },
-      { value: tool.detail, tone: idx % 2 === 1 ? 'alt' : 'data' },
-      { value: ok ? 'آماده ✓' : 'تأییدنشده', tone: ok ? 'pass' : 'warn' },
-    ]);
-  });
 
   rows.push([
     { value: 'امضای دیجیتال اعزام', tone: 'header' },

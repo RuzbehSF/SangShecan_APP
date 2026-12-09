@@ -174,7 +174,7 @@ export function OcrQueueBanner({ docTypes, orderId, onOpenJob }: Props) {
               variant="outlined"
               disabled={busy}
               onClick={() => void handleProcessQueue()}
-              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 11 }}
+              sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 12.5 }}
             >
               پردازش صف
             </Button>
@@ -184,7 +184,7 @@ export function OcrQueueBanner({ docTypes, orderId, onOpenJob }: Props) {
             variant="text"
             onClick={() => setExpanded((prev) => !prev)}
             endIcon={<Iconify icon={expanded ? 'ph:caret-up' : 'ph:caret-down'} width={14} />}
-            sx={{ minHeight: 28, px: 0.75, fontSize: 11, fontWeight: 700, color: p.tones.brand.fg }}
+            sx={{ minHeight: 28, px: 0.75, fontSize: 12.5, fontWeight: 700, color: p.tones.brand.fg }}
           >
             {expanded ? 'بستن لیست' : 'مشاهده'}
           </Button>
@@ -212,7 +212,7 @@ export function OcrQueueBanner({ docTypes, orderId, onOpenJob }: Props) {
                 <Typography variant="caption" fontWeight={800} sx={{ color: p.textPrimary, display: 'block' }}>
                   {DOC_LABELS[job.docType]}
                 </Typography>
-                <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 10.5 }}>
+                <Typography variant="caption" sx={{ color: p.textMuted, fontSize: 12 }}>
                   {job.status === 'NEEDS_REVIEW'
                     ? 'استخراج انجام شد — منتظر تأیید انسانی'
                     : job.status === 'FAILED'
@@ -229,7 +229,7 @@ export function OcrQueueBanner({ docTypes, orderId, onOpenJob }: Props) {
                     size="small"
                     variant="contained"
                     onClick={() => onOpenJob(job)}
-                    sx={{ ...precisionPrimaryButtonSx(p), minHeight: 28, px: 1.1, fontSize: 11 }}
+                    sx={{ ...precisionPrimaryButtonSx(p), minHeight: 28, px: 1.1, fontSize: 12.5 }}
                   >
                     بازبینی و ثبت
                   </Button>
@@ -240,7 +240,7 @@ export function OcrQueueBanner({ docTypes, orderId, onOpenJob }: Props) {
                     variant="outlined"
                     disabled={busy}
                     onClick={() => void handleManualRetry(job)}
-                    sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 11 }}
+                    sx={{ ...precisionSecondaryButtonSx(p), minHeight: 28, px: 1, fontSize: 12.5 }}
                   >
                     تلاش مجدد
                   </Button>

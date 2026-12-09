@@ -26,3 +26,9 @@
 -keepclassmembers class ir.smartbeton.sangshecan.sitelab.OrbitDocumentScannerBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+-keep class ir.smartbeton.sangshecan.sitelab.OrbitPrintBridge {
+    public <methods>;
+}
+-keepclassmembers class ir.smartbeton.sangshecan.sitelab.OrbitPrintBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
